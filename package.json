@@ -1,0 +1,8 @@
+{
+  "name": "typeclub",
+  "version": "1.0.0",
+  "description": "Multiplayer monkeytype-style typing races for you and your friends",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}

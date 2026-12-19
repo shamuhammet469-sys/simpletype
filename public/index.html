@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>typeclub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="logo"><span class="logo-mark">⌨</span> type<b>club</b></div>
+    <div id="roomInfo" class="room-info hidden">
+      room <button id="copyLink" class="code" title="copy invite link"></button>
+      <span id="copied" class="muted hidden">link copied</span>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <main id="home" class="screen">
+    <div class="home-box">
+      <p class="muted">race your friends. monkeytype vibes. no cars.</p>
+      <label>name<input id="nameInput" maxlength="16" autocomplete="off" spellcheck="false" placeholder="your name"></label>
+      <label>room code <span class="muted">(leave empty to create one)</span><input id="roomInput" maxlength="8" autocomplete="off" spellcheck="false" placeholder="e.g. KXQP"></label>
+      <button id="joinBtn" class="primary">enter</button>
+      <p id="homeErr" class="err"></p>
+    </div>
+  </main>
+
+  <!-- ROOM -->
+  <main id="room" class="screen hidden">
+    <div id="settings" class="settings">
+      <div class="group personal"><button id="ghostBtn" title="show other players' cursors in your text">◎ cursors</button></div>
+      <div class="sep"></div>
+      <div class="group" id="punctGroup"><button data-punct="1">@ punctuation</button></div>
+      <div class="sep"></div>
+      <div class="group" id="wordsGroup">
+        <span class="muted">words</span>
+        <button data-words="10">10</button><button data-words="25">25</button>
+        <button data-words="50">50</button><button data-words="100">100</button>
+      </div>
+    </div>
+
+    <div id="players" class="players"></div>
+
+    <div id="typing" class="typing">
+      <div id="liveStats" class="live-stats"><span id="liveWpm"></span><span id="liveProg"></span></div>
+      <div id="wordsWrap" class="words-wrap">
+        <div id="words" class="words"></div>
+      </div>
+      <div id="overlay" class="overlay"></div>
+    </div>
+
+    <div id="results" class="results hidden"></div>
+
+    <div class="controls">
+      <button id="startBtn" class="primary hidden">start race</button>
+      <button id="endBtn" class="ghost hidden">end race</button>
+      <p id="hint" class="muted"></p>
+    </div>
+  </main>
+
+  <footer class="muted">
+    <span><kbd>tab</kbd> start / next race (host)</span>
+    <span><kbd>ctrl</kbd>+<kbd>backspace</kbd> delete word</span>
+  </footer>
+
+  <div id="disconnected" class="banner hidden">connection lost — reconnecting…</div>
+  <script src="app.js"></script>
+</body>
+</html>
