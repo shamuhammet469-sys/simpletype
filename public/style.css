@@ -121,3 +121,23 @@ kbd { background: var(--sub); color: var(--bg); border-radius: 3px; padding: 1px
   position: fixed; top: 0; left: 0; right: 0; background: var(--error); color: var(--text);
   text-align: center; padding: 8px; font-size: 13px;
 }
+
+/* code mode */
+.words .nl { flex-basis: 100%; height: 0; }
+.words .nl.gap { height: 1.1rem; }
+.typing.codemode .words { font-size: 1.25rem; line-height: 2.2rem; }
+.typing.codemode .word { height: 2.2rem; margin-right: .6em; }
+.typing.codemode .words-wrap { height: calc(2.2rem * 6); }
+.typing.codemode .caret { height: 1.6rem; }
+
+/* codeforces-style rank colours (brightened a little for the dark background) */
+.rk-newbie { color: #a0a0a0; }
+.rk-pupil { color: #45b545; }
+.rk-specialist { color: #03c8b8; }
+.rk-expert { color: #6b8cff; }
+.rk-cm { color: #d36ee6; }
+.rk-master { color: #ff9b2e; }
+.rk-gm, .rk-lgm { color: #ff4d4d; }
+.rk-lgm .first { color: #fff; }
+.my-rank { text-align: center; font-size: 13px; min-height: 1.2em; margin: 0; }
+.results .perf { font-size: 13px; }

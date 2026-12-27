@@ -20,11 +20,12 @@
   <!-- HOME -->
   <main id="home" class="screen">
     <div class="home-box">
-      <p class="muted">race your friends. monkeytype vibes. no cars.</p>
+      <p class="muted">race your friends. type words or real c++. no cars.</p>
       <label>name<input id="nameInput" maxlength="16" autocomplete="off" spellcheck="false" placeholder="your name"></label>
       <label>room code <span class="muted">(leave empty to create one)</span><input id="roomInput" maxlength="8" autocomplete="off" spellcheck="false" placeholder="e.g. KXQP"></label>
       <button id="joinBtn" class="primary">enter</button>
       <p id="homeErr" class="err"></p>
+      <p id="myRank" class="my-rank muted"></p>
     </div>
   </main>
 
@@ -33,10 +34,14 @@
     <div id="settings" class="settings">
       <div class="group personal"><button id="ghostBtn" title="show other players' cursors in your text">◎ cursors</button></div>
       <div class="sep"></div>
-      <div class="group" id="punctGroup"><button data-punct="1">@ punctuation</button></div>
+      <div class="group" id="modeGroup">
+        <button data-mode="words">a words</button><button data-mode="code">&lt;/&gt; c++</button>
+      </div>
       <div class="sep"></div>
+      <div class="group" id="punctGroup"><button data-punct="1">@ punctuation</button></div>
+      <div class="sep" id="punctSep"></div>
       <div class="group" id="wordsGroup">
-        <span class="muted">words</span>
+        <span class="muted" id="wordsLabel">words</span>
         <button data-words="10">10</button><button data-words="25">25</button>
         <button data-words="50">50</button><button data-words="100">100</button>
       </div>
@@ -64,6 +69,8 @@
   <footer class="muted">
     <span><kbd>tab</kbd> start / next race (host)</span>
     <span><kbd>ctrl</kbd>+<kbd>backspace</kbd> delete word</span>
+    <span><kbd>space</kbd> or <kbd>enter</kbd> next word</span>
+    <span>name colour = your rank (avg wpm, last 10 races)</span>
   </footer>
 
   <div id="disconnected" class="banner hidden">connection lost — reconnecting…</div>

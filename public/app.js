@@ -3,12 +3,44 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let ws = null, myId = null, myName = '', wantRoom = null, room = null;
-let words = [], typed = [], wi = 0, wordEls = [];
+let words = [], breaks = null, typed = [], wi = 0, wordEls = [];
 let raceActive = false, finished = false, spectating = false;
 let startLocal = 0, keys = 0, correctKeys = 0, totalChars = 1;
 let countdownTimer = null, statTimer = null, lastSentKey = '';
 const ghosts = {}; // playerId -> {w, c}
 let showGhosts = localStorage.getItem('tc_ghosts') !== '0'; // personal setting, saved in this browser
+
+// ---------- ranks (codeforces style, but the "rating" is your wpm) ----------
+const RANKS = [
+  [140, 'legendary grandmaster', 'lgm'],
+  [125, 'international grandmaster', 'gm'],
+  [110, 'grandmaster', 'gm'],
+  [100, 'international master', 'master'],
+  [90, 'master', 'master'],
+  [75, 'candidate master', 'cm'],
+  [60, 'expert', 'expert'],
+  [45, 'specialist', 'specialist'],
+  [30, 'pupil', 'pupil'],
+  [0, 'newbie', 'newbie'],
+];
+const rankOf = wpm => RANKS.find(r => (wpm || 0) >= r[0]);
+// a name in its rank colour; legendary grandmasters get the special first letter
+function rankName(name, wpm) {
+  const [, title, cls] = rankOf(wpm);
+  const n = String(name);
+  const inner = cls === 'lgm' ? `<span class="first">${esc(n[0])}</span>${esc(n.slice(1))}` : esc(n);
+  return `<span class="rk-${cls}" title="${title}${wpm ? ' · ' + wpm + ' wpm avg' : ''}">${inner}</span>`;
+}
+const rankTitle = wpm => { const [, title, cls] = rankOf(wpm); return `<span class="rk-${cls}">${title}</span>`; };
+
+// your last 10 finished races, kept in this browser
+function myRaces() { try { return JSON.parse(localStorage.getItem('tm_races')) || []; } catch (e) { return []; } }
+function myRating() { const r = myRaces(); return r.length ? Math.round(r.reduce((a, b) => a + b, 0) / r.length) : 0; }
+function showMyRank() {
+  const r = myRating();
+  $('myRank').innerHTML = r ? `your rank: ${rankTitle(r)} · ${r} wpm avg` : 'finish a race to get your rank';
+}
+showMyRank();
 
 // ---------- home ----------
 const params = new URLSearchParams(location.search);
@@ -32,7 +64,7 @@ function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => {
     $('disconnected').classList.add('hidden');
-    send({ t: 'join', room: wantRoom, name: myName });
+    send({ t: 'join', room: wantRoom, name: myName, rating: myRating() });
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => {
@@ -101,9 +133,15 @@ function renderSettings() {
   const st = room.settings;
   document.querySelectorAll('#wordsGroup button').forEach(b => b.classList.toggle('active', +b.dataset.words === st.words));
   document.querySelector('#punctGroup button').classList.toggle('active', st.punctuation);
+  const code = st.mode === 'code';
+  document.querySelectorAll('#modeGroup button').forEach(b => b.classList.toggle('active', b.dataset.mode === (code ? 'code' : 'words')));
+  $('punctGroup').classList.toggle('hidden', code); // c++ already has all the punctuation you want
+  $('punctSep').classList.toggle('hidden', code);
+  $('wordsLabel').textContent = code ? 'length' : 'words';
   const locked = !isHost() || room.state === 'racing' || room.state === 'countdown';
   $('settings').classList.toggle('locked', locked);
 }
+document.querySelectorAll('#modeGroup button').forEach(b => b.onclick = () => { send({ t: 'settings', mode: b.dataset.mode }); b.blur(); });
 document.querySelectorAll('#wordsGroup button').forEach(b => b.onclick = () => { send({ t: 'settings', words: +b.dataset.words }); b.blur(); });
 const ghostBtn = $('ghostBtn');
 ghostBtn.classList.toggle('active', showGhosts);
@@ -126,7 +164,7 @@ function renderPlayers() {
     else if (racing && p.inRace) right = `<b>${p.wpm || 0}</b> wpm`;
     else if (racing) right = 'watching';
     return `<div class="player ${racing && !p.inRace ? 'spectator' : ''}">
-      <div class="pname" style="color:${p.color}">${esc(p.name)}${p.id === room.hostId ? '<span class="host">host</span>' : ''}${p.id === myId ? '<span class="you">you</span>' : ''}</div>
+      <div class="pname">${rankName(p.name, p.rating)}${p.id === room.hostId ? '<span class="host">host</span>' : ''}${p.id === myId ? '<span class="you">you</span>' : ''}</div>
       <div class="track"><div class="fill" style="width:${pct}%;background:${p.color}"></div></div>
       <div class="pwpm">${right}</div>
     </div>`;
@@ -140,10 +178,11 @@ function renderResults() {
     return (b.pct || 0) - (a.pct || 0);
   });
   $('results').innerHTML = `<h2>results</h2><table>
-    <tr><th>#</th><th>name</th><th>wpm</th><th>raw</th><th>acc</th><th>time</th></tr>
+    <tr><th>#</th><th>name</th><th>perf</th><th>wpm</th><th>raw</th><th>acc</th><th>time</th></tr>
     ${ps.map(p => `<tr class="${p.id === myId ? 'me' : ''}">
       <td class="big">${p.finished ? p.place : '-'}</td>
-      <td style="color:${p.color}">${esc(p.name)}</td>
+      <td>${rankName(p.name, p.rating)}</td>
+      <td class="perf">${p.finished ? rankTitle(p.wpm) : '-'}</td>
       <td class="big">${p.finished ? p.wpm : 'dnf'}</td>
       <td>${p.finished ? p.raw : '-'}</td>
       <td>${p.finished ? p.acc + '%' : '-'}</td>
@@ -174,6 +213,7 @@ function overlay(html, cls) {
 function beginRace(m) {
   stopRace();
   words = m.words;
+  breaks = m.breaks || null; // set in c++ mode: where each code line starts and its indent
   typed = words.map(() => '');
   wi = 0; keys = 0; correctKeys = 0; finished = false;
   totalChars = words.join(' ').length;
@@ -214,7 +254,15 @@ function renderAllWords() {
   const el = $('words');
   el.innerHTML = '';
   el.style.transform = '';
-  wordEls = words.map(() => { const d = document.createElement('div'); d.className = 'word'; el.appendChild(d); return d; });
+  $('typing').classList.toggle('codemode', !!breaks);
+  wordEls = words.map((_, i) => {
+    const b = breaks && breaks[i];
+    if (b && i > 0) { const nl = document.createElement('div'); nl.className = 'nl' + (b.gap ? ' gap' : ''); el.appendChild(nl); }
+    const d = document.createElement('div'); d.className = 'word';
+    if (b && b.n) d.style.marginLeft = (b.n * 2.4) + 'em'; // indentation is shown, you don't type it
+    el.appendChild(d);
+    return d;
+  });
   words.forEach((_, i) => renderWord(i));
   const caret = document.createElement('div');
   caret.id = 'caret'; caret.className = 'caret blink';
@@ -293,10 +341,12 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (!raceActive || finished) return;
-  if (e.metaKey || e.altKey || (e.ctrlKey && e.key !== 'Backspace')) return;
+  // AltGr (ctrl+alt on many European keyboards) is how people type { } [ ] \ — let it through
+  const altGr = e.getModifierState && e.getModifierState('AltGraph');
+  if (e.metaKey || (!altGr && (e.altKey || (e.ctrlKey && e.key !== 'Backspace')))) return;
 
   if (e.key === 'Backspace') { e.preventDefault(); backspace(e.ctrlKey); }
-  else if (e.key === ' ') { e.preventDefault(); space(); }
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); space(); }
   else if (e.key.length === 1) { e.preventDefault(); typeChar(e.key); }
   else return;
 
@@ -374,7 +424,10 @@ function finish() {
   const raw = all / 5 / mins;
   const acc = keys ? (correctKeys / keys) * 100 : 0;
   send({ t: 'progress', w: wi, c: typed[wi].length, pct: 1, wpm: Math.round(wpm) });
-  send({ t: 'finish', wpm, raw, acc, time: secs });
+  const races = myRaces().concat(Math.round(wpm)).slice(-10);
+  localStorage.setItem('tm_races', JSON.stringify(races));
+  showMyRank();
+  send({ t: 'finish', wpm, raw, acc, time: secs, rating: myRating() });
   $('liveWpm').textContent = Math.round(wpm) + ' wpm';
   $('liveProg').textContent = Math.round(acc) + '% acc';
   updateCaret();
