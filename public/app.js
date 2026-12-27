@@ -61,7 +61,7 @@ function enter() {
 
 // ---------- connection ----------
 function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + encodeURIComponent(wantRoom || ''));
   ws.onopen = () => {
     $('disconnected').classList.add('hidden');
     send({ t: 'join', room: wantRoom, name: myName, rating: myRating() });
