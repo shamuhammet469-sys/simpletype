@@ -1,4 +1,4 @@
-// typeclub — multiplayer monkeytype-style typing races
+// typemaster — multiplayer monkeytype-style typing races
 // run: npm install && npm start   →  http://localhost:3000
 const http = require('http');
 const fs = require('fs');
@@ -198,36 +198,12 @@ wss.on('connection', ws => {
   });
 });
 
-const SITE_NAME = process.env.SITE_NAME || 'typeclub'; // → http://typeclub.local
-
 server.listen(PORT, () => {
   const os = require('os');
   const port = String(PORT) === '80' ? '' : ':' + PORT;
-  const ips = [];
+  console.log(`typemaster running → http://localhost${port}`);
+  console.log(`friends on your wifi → http://${os.hostname()}.local${port}   (easy name)`);
   for (const list of Object.values(os.networkInterfaces())) for (const n of list) {
-    if (n.family === 'IPv4' && !n.internal) ips.push(n.address);
+    if (n.family === 'IPv4' && !n.internal) console.log(`                    or → http://${n.address}${port}`);
   }
-  console.log(`typeclub running → http://localhost${port}`);
-  if (ips[0]) publishName(ips[0], port);
-  for (const ip of ips) console.log(`friends can also use → http://${ip}${port}`);
 });
-
-// Announce SITE_NAME.local on the network (computer keeps its own name).
-function publishName(ip, port) {
-  const { spawn } = require('child_process');
-  const child = spawn('avahi-publish', ['-a', '-R', `${SITE_NAME}.local`, ip], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let errText = '';
-  child.stderr.on('data', d => { errText += d; });
-  child.on('error', () => {
-    console.log(`(to get http://${SITE_NAME}.local run once: sudo apt install avahi-utils)`);
-  });
-  child.on('exit', code => {
-    if (code && errText) console.log(`could not announce ${SITE_NAME}.local: ${errText.trim()}`);
-  });
-  setTimeout(() => {
-    if (child.exitCode === null && !child.killed) console.log(`friends on your wifi → http://${SITE_NAME}.local${port}   (easy name)`);
-  }, 800);
-  const stop = () => { try { child.kill(); } catch (e) {} process.exit(); };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
-}

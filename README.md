@@ -1,4 +1,4 @@
-# typeclub
+# typemaster
 
 Multiplayer typing races, monkeytype style. A mistake only marks that one word red, and you keep typing.
 
@@ -6,7 +6,7 @@ Multiplayer typing races, monkeytype style. A mistake only marks that one word r
 
 ```bash
 sudo apt install nodejs npm      # once
-cd typeclub
+cd typemaster
 npm install                      # once
 npm start
 ```
@@ -16,11 +16,11 @@ Open http://localhost:3000, type your name and press enter. You get a room code.
 ## Easy address (no numbers)
 
 ```bash
-sudo hostnamectl set-hostname typeclub   # once; your computer is now "typeclub"
+sudo hostnamectl set-hostname typemaster   # once; your computer is now "typemaster"
 sudo ufw allow 80                        # once, if the firewall is on
 sudo PORT=80 node server.js
 ```
-Friends on your Wi-Fi open **http://typeclub.local**. (If a phone can't open .local, use the IP address the terminal prints.)
+Friends on your Wi-Fi open **http://typemaster.local**. (If a phone can't open .local, use the IP address the terminal prints.)
 
 ## Let friends join
 
