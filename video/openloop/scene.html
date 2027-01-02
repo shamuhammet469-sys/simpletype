@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Open loop obby</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+  canvas { display: block; }
+  .ui { position: absolute; left: 0; right: 0; text-align: center; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+        font-weight: 900; color: #fff; text-transform: uppercase; letter-spacing: 1px;
+        -webkit-text-stroke: 10px #000; paint-order: stroke fill; }
+  #caption { top: 262px; font-size: 96px; line-height: 1.05; padding: 0 60px; }
+  #caption .hl { color: #ffd800; }
+  #sub { top: 1500px; font-size: 64px; color: #fff; }
+  #bar { position: absolute; top: 120px; left: 90px; right: 90px; height: 46px; border: 7px solid #000;
+         border-radius: 30px; background: rgba(255,255,255,.85); overflow: hidden; }
+  #fill { height: 100%; width: 0; background: linear-gradient(90deg, #22e06b, #ffd800); }
+  #stagelbl { top: 190px; font-size: 54px; -webkit-text-stroke: 8px #000; }
+  #ring { position: absolute; width: 190px; height: 190px; margin: -95px 0 0 -95px; border: 14px solid #ff1e1e; border-radius: 50%; box-shadow: 0 0 0 6px #000, inset 0 0 0 6px #000; opacity: 0; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <div id="ring"></div>
+  <div id="flash"></div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="stagelbl" class="ui"></div>
+  <div id="caption" class="ui"></div>
+  <div id="sub" class="ui"></div>
+</div>
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+
+const W = 1080, H = 1920;
+export const DURATION = 24;
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#7ec8ff');
+scene.fog = new THREE.Fog('#a9dcff', 60, 160);
+const camera = new THREE.PerspectiveCamera(62, W / H, 0.1, 400);
+
+// ---------- helpers ----------
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+function studTexture(hex) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = hex; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
+  g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(0, 0, 128, 10);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function block(w, h, d, color, x, y, z, opts = {}) {
+  const tex = studTexture(color); tex.repeat.set(Math.max(1, w / 2), Math.max(1, d / 2));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: tex, roughness: .7, ...opts }));
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+}
+// platform whose TOP surface is at y
+const plat = (w, d, color, x, y, z, h = 1) => block(w, h, d, color, x, y - h / 2, z);
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight('#ffffff', '#ff7a2a', 1.1));
+const sun = new THREE.DirectionalLight('#fff3dd', 2.4);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 120 });
+scene.add(sun, sun.target);
+
+// ---------- lava ----------
+const lavaC = document.createElement('canvas'); lavaC.width = lavaC.height = 256;
+{ const g = lavaC.getContext('2d'); g.fillStyle = '#ff4a00'; g.fillRect(0, 0, 256, 256);
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 60; i++) { const x = rnd() * 256, y = rnd() * 256, r = 8 + rnd() * 28;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,230,80,.9)'); gr.addColorStop(1, 'rgba(255,120,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } }
+const lavaTex = new THREE.CanvasTexture(lavaC); lavaTex.wrapS = lavaTex.wrapT = THREE.RepeatWrapping; lavaTex.repeat.set(20, 40);
+lavaTex.colorSpace = THREE.SRGBColorSpace;
+const lava = new THREE.Mesh(new THREE.PlaneGeometry(200, 400),
+  new THREE.MeshStandardMaterial({ map: lavaTex, emissive: '#ff5500', emissiveMap: lavaTex, emissiveIntensity: 1.2 }));
+lava.rotation.x = -Math.PI / 2; lava.position.set(0, -5, -60); scene.add(lava);
+
+// ---------- course ----------
+plat(10, 10, '#8a8f98', 0, 0, 0);                       // spawn
+block(10, .2, 1.2, '#2ad15a', 0, .1, -4.2);              // start line
+const P1 = [[2, -10], [-2, -16], [2, -22], [0, -28]];
+const s1Colors = ['#ff3b3b', '#3b8bff', '#ffcf1f', '#a44bff'];
+P1.forEach(([x, z], i) => plat(3, 3, s1Colors[i], x, 0, z));
+plat(2, 16, '#efefef', 0, 0, -40);                       // beam
+block(.8, 2, .8, '#444', 0, 1, -42);                     // pivot post
+const spinner = block(12, .6, .6, '#ff2020', 0, .95, -42, { emissive: '#550000' });
+const tiles = [[0, -52], [-2.5, -57], [0, -62], [2.5, -67]].map(([x, z]) => ({ x, z, m: plat(3, 3, '#5fe3ff', x, 0, z) }));
+plat(4, 4, '#ff8a1f', 0, 0, -76);                        // ledge
+const steps = [];
+for (let i = 0; i < 6; i++) steps.push(plat(4, 2, i % 2 ? '#ffffff' : '#22e06b', 0, i + 1, -79 - 2 * i, i + 2));
+plat(8, 8, '#ffd800', 0, 6, -94, 2);                     // chest platform
+
+// pillars under floating stuff (visual)
+for (const [x, z] of [[0, 0], [0, -94]]) block(3, 12, 3, '#6b6f77', x, -6.5, z);
+
+// chest
+const chest = new THREE.Group(); chest.position.set(0, 6, -96.5); scene.add(chest);
+const chestBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 1.6), new THREE.MeshStandardMaterial({ color: '#8a4b1c' }));
+chestBase.position.y = .7; chestBase.castShadow = true; chest.add(chestBase);
+const lidPivot = new THREE.Group(); lidPivot.position.set(0, 1.4, -.8); chest.add(lidPivot);
+const lid = new THREE.Mesh(new THREE.BoxGeometry(2.7, .7, 1.7), new THREE.MeshStandardMaterial({ color: '#a35a22' }));
+lid.position.set(0, .35, .8); lid.castShadow = true; lidPivot.add(lid);
+for (const x of [-1.05, 1.05]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.2, 1.45, 1.65), new THREE.MeshStandardMaterial({ color: '#ffd24a', metalness: .8, roughness: .3 })); b.position.set(x, .72, 0); chest.add(b); }
+const lock = new THREE.Mesh(new THREE.BoxGeometry(.4, .5, .2), new THREE.MeshStandardMaterial({ color: '#ffd24a', metalness: .8, roughness: .3 }));
+lock.position.set(0, 1.3, .85); chest.add(lock);
+const glow = new THREE.PointLight('#ffd24a', 0, 20); glow.position.set(0, 2.5, 0); chest.add(glow);
+// light beams
+const beams = new THREE.Group(); beams.position.y = 1.4; chest.add(beams);
+for (let i = 0; i < 8; i++) {
+  const b = new THREE.Mesh(new THREE.ConeGeometry(.6, 10, 4, 1, true), new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: .0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  b.geometry.translate(0, 5, 0); b.rotation.z = (i - 3.5) * .22; b.rotation.x = -.2; beams.add(b);
+}
+// beacon over chest (visible from spawn)
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#ffe46b', transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+beacon.position.set(0, 36, -96.5); scene.add(beacon);
+// portal
+const portal = new THREE.Group(); portal.position.set(0, 10.5, -96.5); scene.add(portal);
+const swirlC = document.createElement('canvas'); swirlC.width = swirlC.height = 256;
+{ const g = swirlC.getContext('2d'); const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(.25, '#e08bff'); gr.addColorStop(.7, '#6a1bff'); gr.addColorStop(1, 'rgba(40,0,120,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 6;
+  for (let a = 0; a < 4; a++) { g.beginPath(); for (let r = 0; r < 120; r += 2) { const th = a * Math.PI / 2 + r * .05; g.lineTo(128 + Math.cos(th) * r, 128 + Math.sin(th) * r); } g.stroke(); } }
+const swirlTex = new THREE.CanvasTexture(swirlC); swirlTex.colorSpace = THREE.SRGBColorSpace;
+const swirl = new THREE.Mesh(new THREE.CircleGeometry(4, 64), new THREE.MeshBasicMaterial({ map: swirlTex, transparent: true, depthWrite: false }));
+portal.add(swirl); portal.scale.setScalar(.001);
+
+// decor clouds + floating blocks
+const rng = (() => { let s = 42; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+for (let i = 0; i < 26; i++) {
+  const g = new THREE.Group();
+  for (let k = 0; k < 4; k++) { const c = new THREE.Mesh(new THREE.BoxGeometry(4 + rng() * 4, 2 + rng() * 1.5, 3 + rng() * 3), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 })); c.position.set(k * 3 - 4, rng(), rng() * 2); g.add(c); }
+  const side = i % 2 ? 1 : -1;
+  g.position.set(side * (25 + rng() * 40), 14 + rng() * 20, 20 - rng() * 170); scene.add(g);
+}
+
+// ---------- character ----------
+function faceTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#ffd34d'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#111';
+  g.fillRect(36, 44, 14, 22); g.fillRect(78, 44, 14, 22);
+  g.lineWidth = 7; g.strokeStyle = '#111'; g.beginPath(); g.arc(64, 74, 24, .2 * Math.PI, .8 * Math.PI); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const skin = new THREE.MeshStandardMaterial({ color: '#ffd34d' });
+const shirt = new THREE.MeshStandardMaterial({ color: '#ff5a1f' });
+const pants = new THREE.MeshStandardMaterial({ color: '#2b3a67' });
+const hero = new THREE.Group(); scene.add(hero);
+const body = new THREE.Group(); hero.add(body);
+const torso = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, .8), shirt); torso.position.y = 2.4; body.add(torso);
+const headMats = [skin, skin, skin, skin, new THREE.MeshStandardMaterial({ map: faceTex() }), skin];
+const head = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), headMats); head.position.y = 3.75; body.add(head);
+const cap = new THREE.Mesh(new THREE.BoxGeometry(1.08, .3, 1.08), new THREE.MeshStandardMaterial({ color: '#1f8fff' })); cap.position.y = 4.3; body.add(cap);
+const brim = new THREE.Mesh(new THREE.BoxGeometry(1.08, .12, .5), cap.material); brim.position.set(0, 4.18, .7); body.add(brim);
+function limb(mat, x, y, len) {
+  const piv = new THREE.Group(); piv.position.set(x, y, 0);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(.78, len, .78), mat); m.position.y = -len / 2; m.castShadow = true; piv.add(m);
+  body.add(piv); return piv;
+}
+const armL = limb(skin, -1.2, 3.15, 1.6), armR = limb(skin, 1.2, 3.15, 1.6);
+const legL = limb(pants, -.4, 1.6, 1.6), legR = limb(pants, .4, 1.6, 1.6);
+body.traverse(o => { if (o.isMesh) o.castShadow = true; });
+hero.scale.setScalar(.62);
+
+// ---------- timeline: character path ----------
+// segments: run (linear), jump (parabola), idle, slip/hang/climb (custom)
+const segs = [];
+let cur = { t: 0, p: V(0, 0, 2) };
+const idle = (t1, pose = 'idle') => { segs.push({ type: pose, t0: cur.t, t1, a: cur.p.clone(), b: cur.p.clone() }); cur = { t: t1, p: cur.p.clone() }; };
+const run = (t1, b) => { segs.push({ type: 'run', t0: cur.t, t1, a: cur.p.clone(), b }); cur = { t: t1, p: b }; };
+const jump = (t1, b, h = 2.2) => { segs.push({ type: 'jump', t0: cur.t, t1, a: cur.p.clone(), b, h }); cur = { t: t1, p: b }; };
+const custom = (type, t1, b, extra = {}) => { segs.push({ type, t0: cur.t, t1, a: cur.p.clone(), b, ...extra }); cur = { t: t1, p: b }; };
+
+idle(0.7);
+run(1.5, V(0, 0, -3.6));
+// stage 1
+const jumps1 = [];
+[[2, -10], [-2, -16], [2, -22], [0, -28]].forEach(([x, z], i) => { jumps1.push(cur.t); jump(cur.t + .6, V(x, 0, z)); idle(cur.t + .22, 'land'); });
+// stage 2: beam + spinner
+jump(cur.t + .65, V(0, 0, -33.5)); idle(cur.t + .15, 'land');
+run(cur.t + 1.0, V(0, 0, -39.6));
+const SPIN_T = cur.t + .35;          // moment the bar passes under the player
+jump(cur.t + .7, V(0, 0, -44.4), 2.8);
+run(cur.t + .6, V(0, 0, -47.3));
+// stage 3: falling tiles
+const tileLand = [], tileLeave = [];
+tiles.forEach(({ x, z }) => { jump(cur.t + .5, V(x, 0, z)); tileLand.push(cur.t); idle(cur.t + .18, 'land'); tileLeave.push(cur.t); });
+// stage 4: gap -> slip -> hang -> climb
+const GAP_T = cur.t;
+jump(cur.t + .8, V(.3, 0, -73.75), 2.6);
+const SLIP_T = cur.t;
+custom('slip', cur.t + .3, V(.3, -2.1, -73.35));
+custom('hang', cur.t + 1.5, V(.3, -2.1, -73.35));
+const CLIMB_T = cur.t;
+custom('climb', cur.t + .6, V(0, 0, -75));
+idle(cur.t + .2, 'land');
+// stage 5: stairs
+run(cur.t + .35, V(0, 0, -77.4));
+for (let i = 0; i < 6; i++) { jump(cur.t + .34, V(0, i + 1, -79 - 2 * i), 1.3); }
+run(cur.t + .6, V(-1.3, 6, -93.4));
+const CHEST_T = cur.t;                // arrived at chest
+idle(cur.t + 2.6, 'idle');            // suspense
+const OPEN_T = cur.t;
+idle(cur.t + 1.2, 'wow');             // lid opens
+const SUCK_T = cur.t;
+custom('suck', cur.t + 1.0, V(0, 10.5, -96.5));
+const FLASH_T = cur.t;                // white flash, teleport
+custom('gone', cur.t + .5, V(0, 14, 2));
+const DROP_T = cur.t;
+custom('drop', cur.t + .55, V(0, 0, 2));
+const LANDED_T = cur.t;
+idle(DURATION, 'idle');
+const END_T = DURATION;
+
+function segAt(t) { for (const s of segs) if (t >= s.t0 && t < s.t1) return s; return segs[segs.length - 1]; }
+function posAt(t) {
+  const s = segAt(t); const u = clamp((t - s.t0) / (s.t1 - s.t0), 0, 1);
+  const p = s.a.clone().lerp(s.b, u);
+  if (s.type === 'jump') p.y += 4 * s.h * u * (1 - u);
+  if (s.type === 'slip') p.y = lerp(s.a.y, s.b.y, u * u);
+  if (s.type === 'hang') p.y += Math.sin((t - s.t0) * 9) * .04;
+  if (s.type === 'climb') { const up = smooth(0, .6, u); p.set(lerp(s.a.x, s.b.x, u), lerp(s.a.y, s.b.y, up), lerp(s.a.z, s.b.z, smooth(.5, 1, u))); }
+  if (s.type === 'suck') { const e = u * u; p.copy(s.a.clone().lerp(s.b, e)); }
+  if (s.type === 'gone') p.copy(s.b);
+  if (s.type === 'drop') { p.copy(s.a.clone().lerp(s.b, u * u)); }
+  return { p, s, u };
+}
+
+// ---------- overlay text timeline ----------
+const caption = document.getElementById('caption'), sub = document.getElementById('sub');
+const ring = document.getElementById('ring'), fill = document.getElementById('fill'), stagelbl = document.getElementById('stagelbl'), flash = document.getElementById('flash');
+const captions = [
+  [-.5, 3.2, 'WHAT\'S INSIDE<br><span class="hl">THIS CHEST?</span>', 'watch till the end'],
+  [3.2, 6.0, 'ONLY <span class="hl">1%</span> MAKE IT<br>THIS FAR...', ''],
+  [GAP_T - .2, SLIP_T + .05, 'HUGE GAP<br><span class="hl">NO WAY...</span>', ''],
+  [SLIP_T + .05, CLIMB_T, '<span class="hl">NOOOO!!</span>', 'hold on...'],
+  [CLIMB_T, CLIMB_T + 1.2, 'HE\'S STILL<br><span class="hl">ALIVE!</span>', ''],
+  [CHEST_T - .4, OPEN_T, 'THE CHEST...<br><span class="hl">WHAT\'S INSIDE?</span>', 'don\'t skip now'],
+  [OPEN_T, FLASH_T, '<span class="hl">WAIT WHAT?!</span>', ''],
+  [DROP_T, END_T - .5, 'BACK AT<br><span class="hl">THE START?!</span>', ''],
+  [END_T - .5, END_T + 1, 'WHAT\'S INSIDE<br><span class="hl">THIS CHEST?</span>', 'watch till the end'],
+];
+function stageOf(t) {
+  if (t < jumps1[0]) return 0; if (t < jumps1[3] + .8) return 1; if (t < SPIN_T + 1.2) return 2;
+  if (t < GAP_T) return 3; if (t < CLIMB_T + .8) return 4; if (t < FLASH_T) return 5; return 0;
+}
+let lastCap = '';
+function updateUI(t) {
+  const c = captions.find(([a, b]) => t >= a && t < b);
+  const key = c ? c[2] + c[3] : '';
+  if (key !== lastCap) { caption.innerHTML = c ? c[2] : ''; sub.innerHTML = c ? c[3] : ''; lastCap = key; }
+  // punch-in scale on caption change
+  const since = c ? (c[0] < 0 ? t + .5 : t - c[0]) : 1;
+  const sc = 1 + .25 * Math.max(0, 1 - since / .15);
+  caption.style.transform = `scale(${sc}) rotate(${Math.sin(t * Math.PI * 2 * 11 / 24) * 1.5}deg)`;
+  // progress bar: 0 -> 100% by flash, then resets (loop)
+  const prog = t < FLASH_T ? t / FLASH_T : 0;
+  fill.style.width = (prog * 100).toFixed(2) + '%';
+  const st = stageOf(t);
+  stagelbl.textContent = st === 0 ? 'STAGE 0/5' : st === 5 ? 'FINAL STAGE' : `STAGE ${st}/5`;
+  let f = 0;
+  if (t >= FLASH_T - .3 && t < FLASH_T) f = smooth(FLASH_T - .3, FLASH_T, t);
+  else if (t >= FLASH_T && t < DROP_T + .25) f = 1 - smooth(DROP_T - .1, DROP_T + .25, t);
+  flash.style.opacity = f.toFixed(3);
+  // red ring around the distant chest: hook + end (so the loop matches)
+  const ringOn = t < 3.2 || t > LANDED_T + .3;
+  camera.updateMatrixWorld();
+  const sp = V(0, 7.5, -96.5).project(camera);
+  ring.style.left = ((sp.x + 1) / 2 * W) + 'px'; ring.style.top = ((1 - sp.y) / 2 * H) + 'px';
+  const pulse = 1 + .08 * Math.sin(t * 2 * Math.PI * 1.5);
+  ring.style.opacity = ringOn ? 1 : 0; ring.style.transform = `scale(${pulse})`;
+}
+
+// ---------- camera ----------
+const DEF_OFF = V(0, 4.6, 8.5);
+function lagged(t) { // smoothed follow point (average of recent positions), deterministic
+  const acc = V(0, 0, 0); const N = 8;
+  for (let i = 0; i < N; i++) { const tt = t - i * .04; const { p, s } = posAt(Math.max(0, tt)); acc.add(s.type === 'gone' || s.type === 'drop' || s.type === 'suck' ? V(0, 0, 2) : p); }
+  return acc.multiplyScalar(1 / N);
+}
+function cameraAt(t) {
+  const { p } = posAt(t);
+  const f = lagged(t);
+  // default chase cam
+  let camPos = f.clone().add(DEF_OFF), look = f.clone().add(V(0, 1.2, -6));
+  // slip shot: low side angle, closer
+  const wSlip = smooth(SLIP_T - .25, SLIP_T + .1, t) * (1 - smooth(CLIMB_T + .3, CLIMB_T + .9, t));
+  if (wSlip > 0) {
+    const sp = V(5.5, 1.2, -69.5), sl = V(.3, -1, -73.6);
+    camPos.lerp(sp, wSlip); look.lerp(sl, wSlip);
+  }
+  // chest shot: orbit around front-side
+  const wChest = smooth(CHEST_T - .5, CHEST_T + .6, t) * (1 - smooth(FLASH_T - .1, FLASH_T, t));
+  if (wChest > 0) {
+    const k = smooth(CHEST_T, OPEN_T, t), k2 = smooth(OPEN_T, FLASH_T, t);
+    const cp = V(lerp(2.6, -2.4, k) , lerp(10.5, 11.5, k2), lerp(-84.5, -86.5, k) - 1.5 * k2);
+    camPos.lerp(cp, wChest); look.lerp(V(-.3, lerp(7.2, 9.0, k2), -96.5), wChest);
+  }
+  // after teleport: hard reset to default spawn framing (hidden by flash)
+  if (t >= FLASH_T) { const sp = V(0, 0, 2); camPos = sp.clone().add(DEF_OFF); look = sp.clone().add(V(0, 1.2, -6)); }
+  // shake
+  let shake = 0;
+  if (t > SLIP_T && t < SLIP_T + .5) shake = .35 * (1 - (t - SLIP_T) / .5);
+  if (t > OPEN_T && t < FLASH_T) shake = .06 + .25 * smooth(SUCK_T, FLASH_T, t);
+  if (t > LANDED_T && t < LANDED_T + .3) shake = .3 * (1 - (t - LANDED_T) / .3);
+  camPos.x += Math.sin(t * 61) * shake; camPos.y += Math.sin(t * 47 + 1) * shake;
+  camera.position.copy(camPos); camera.lookAt(look);
+  // zoom punch at hook and on open
+  let fov = 62;
+  fov -= 6 * (1 - smooth(0, .01, t)); // no-op guard
+  fov = 62 - 10 * smooth(OPEN_T, SUCK_T, t) * (t < FLASH_T ? 1 : 0);
+  camera.fov = fov; camera.updateProjectionMatrix();
+  return p;
+}
+
+// ---------- pose character ----------
+function poseHero(t) {
+  const { p, s, u } = posAt(t);
+  hero.position.copy(p);
+  hero.visible = !(s.type === 'gone');
+  // facing: toward movement direction, default -z
+  let yaw = Math.PI;
+  const d = s.b.clone().sub(s.a); d.y = 0;
+  if (d.lengthSq() > .01 && ['run', 'jump', 'climb'].includes(s.type)) yaw = Math.atan2(d.x, d.z);
+  if (s.type === 'wow') yaw = lerp(Math.PI, 0, smooth(0, .25, u));
+  hero.rotation.set(0, yaw, 0);
+  body.rotation.set(0, 0, 0); body.position.set(0, 0, 0);
+  let aL = 0, aR = 0, lL = 0, lR = 0, aLz = 0, aRz = 0;
+  switch (s.type) {
+    case 'run': { const w = Math.sin(t * 16); aL = w * 1.1; aR = -w * 1.1; lL = -w * 1; lR = w * 1; body.position.y = Math.abs(Math.cos(t * 16)) * .25; body.rotation.x = -.15; break; }
+    case 'jump': aL = aR = -2.6 + u * .6; aLz = -.3; aRz = .3; lL = -.6; lR = .4; body.rotation.x = -.2 + u * .2; break;
+    case 'land': { const k = 1 - u; body.position.y = -.35 * k; aL = aR = -.6 * k; lL = lR = .3 * k; break; }
+    case 'slip': aL = aR = -3; lL = Math.sin(t * 30) * .8; lR = -lL; break;
+    case 'hang': aL = aR = -3.0; lL = Math.sin(t * 14) * .9; lR = -lL; body.rotation.z = Math.sin(t * 5) * .06; break;
+    case 'climb': aL = aR = lerp(-3, -.5, u); lL = lerp(-.9, 0, u); lR = lerp(-1.6, 0, u); body.rotation.x = lerp(.4, 0, u); break;
+    case 'wow': aL = aR = -2.8; aLz = -.5; aRz = .5; body.position.y = Math.abs(Math.sin(t * 8)) * .15; break;
+    case 'suck': aL = aR = -3; lL = -.5; lR = .5; body.rotation.y = u * u * 18; body.rotation.x = -u; hero.scale.setScalar(.62 * (1 - u * .85)); break;
+    case 'drop': aL = aR = -2.9; aLz = -.4; aRz = .4; lL = -.4; lR = .4; break;
+    default: { const br = Math.sin(t * 2 * Math.PI / 2) * .05; aL = br; aR = -br; aLz = -.05; aRz = .05; }
+  }
+  if (s.type !== 'suck') hero.scale.setScalar(.62);
+  armL.rotation.set(aL, 0, aLz); armR.rotation.set(aR, 0, aRz); legL.rotation.set(lL, 0, 0); legR.rotation.set(lR, 0, 0);
+  head.rotation.set(0, 0, 0);
+  if (s.type === 'hang') head.rotation.x = -.3;
+}
+
+// ---------- world animation ----------
+function animateWorld(t) {
+  lavaTex.offset.set(t / 24, t * 2 / 24);            // integer offsets at t=24 -> seamless
+  lava.material.emissiveIntensity = 1.1 + Math.sin(t * Math.PI * 2 * 12 / 24) * .2;
+  spinner.rotation.y = Math.PI * (20 / 24) * (t - SPIN_T);                // rotation 0 => bar along x, blocking beam at SPIN_T
+  tiles.forEach((tl, i) => {
+    const land = tileLand[i], leave = tileLeave[i];
+    let y = -.5, rz = 0, x = tl.x;
+    if (t >= land && t < FLASH_T) { const k = t - land; if (k < .5) x += Math.sin(k * 80) * .06 * (1 - k / .5); }
+    if (t >= leave + .25 && t < FLASH_T) { const k = t - leave - .25; y -= 9 * k * k; rz = k * 1.5; }
+    tl.m.position.set(x, y, tl.z); tl.m.rotation.z = rz; tl.m.visible = y > -8;
+  });
+  // chest
+  let lidA = 0, gl = 0, beamO = 0;
+  if (t > CHEST_T && t < OPEN_T) { const k = smooth(CHEST_T, OPEN_T, t); lidA = Math.abs(Math.sin(t * 22)) * .08 * k; chest.rotation.z = Math.sin(t * 30) * .03 * k; gl = k * 3; }
+  else chest.rotation.z = 0;
+  if (t >= OPEN_T && t < FLASH_T) { const k = smooth(OPEN_T, OPEN_T + .6, t); lidA = -1.9 * k; gl = 3 + 10 * k; beamO = .25 * k; }
+  lidPivot.rotation.x = lidA; glow.intensity = gl;
+  beams.children.forEach((b, i) => { b.material.opacity = beamO * (.6 + .4 * Math.sin(t * 7 + i)); });
+  beams.rotation.y = t * .8;
+  beacon.material.opacity = .32 * (1 - smooth(CHEST_T - 1, CHEST_T, t) + smooth(FLASH_T, FLASH_T + .1, t));
+  // portal
+  const ps = t >= OPEN_T + .4 && t < FLASH_T ? smooth(OPEN_T + .4, SUCK_T + .3, t) : 0;
+  portal.scale.setScalar(Math.max(.001, ps)); swirl.rotation.z = -t * 6;
+  portal.lookAt(camera.position);
+  // sun follows course for shadows
+  const hp = hero.position;
+  sun.position.set(hp.x + 15, hp.y + 30, hp.z + 10); sun.target.position.copy(hp);
+}
+
+function renderAt(t) {
+  t = ((t % DURATION) + DURATION) % DURATION;
+  poseHero(t);
+  cameraAt(t);
+  animateWorld(t);
+  updateUI(t);
+  renderer.render(scene, camera);
+}
+window.renderAt = renderAt;
+window.DURATION = DURATION;
+window.EVENTS = { jumps: segs.filter(s => s.type === 'jump').map(s => s.t0), lands: segs.filter(s => s.type === 'jump').map(s => s.t1),
+  SPIN_T, GAP_T, SLIP_T, CLIMB_T, CHEST_T, OPEN_T, SUCK_T, FLASH_T, DROP_T, LANDED_T };
+window.ready = true;
+if (!navigator.webdriver) { const t0 = performance.now(); (function loop() { renderAt((performance.now() - t0) / 1000); requestAnimationFrame(loop); })(); }
+</script>
+</body>
+</html>
