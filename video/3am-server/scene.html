@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Someone joins my server at 3 AM</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
+  canvas { display: block; }
+  .abs { position: absolute; }
+  #cap { left: 50px; right: 50px; top: 1200px; text-align: center; font-size: 104px; line-height: 1.1; font-weight: 900; color: #fff;
+         -webkit-text-stroke: 16px #000; paint-order: stroke fill; text-transform: uppercase; }
+  #cap span { display: inline-block; margin: 0 .14em; }
+  #cap span.cur { color: #ffe600; transform: scale(1.14); }
+  #cap span.em { color: #ff3b3b; }
+  #chat { left: 50px; top: 140px; width: 720px; background: rgba(0,0,0,.45); border-radius: 18px; padding: 18px 24px; font-family: Arial, sans-serif;
+          font-size: 40px; font-weight: 700; color: #fff; line-height: 1.35; }
+  #chat .hd { font-size: 28px; color: #aab; letter-spacing: 2px; margin-bottom: 6px; display: flex; align-items: center; gap: 12px; }
+  #chat .lock { width: 22px; height: 18px; background: #aab; border-radius: 3px; position: relative; }
+  #chat .lock::before { content: ''; position: absolute; left: 4px; top: -10px; width: 10px; height: 10px; border: 4px solid #aab; border-bottom: none; border-radius: 10px 10px 0 0; }
+  #chat .sys { color: #ffd84a; }
+  #chat .me { color: #7fe3ff; }
+  #chat .dad { color: #8aff8a; }
+  #chat .new { animation: none; }
+  #clock { right: 50px; top: 140px; background: rgba(0,0,0,.45); border-radius: 18px; padding: 14px 26px; color: #fff; font-size: 52px; font-weight: 900; display: flex; align-items: center; gap: 18px; }
+  #clock .moon { width: 40px; height: 40px; border-radius: 50%; box-shadow: inset -12px -4px 0 0 #ffe9a8; }
+  #flash { inset: 0; background: #fff; opacity: 0; }
+  #black { inset: 0; background: #000; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <div id="chat" class="abs"><div class="hd"><span class="lock"></span><span>PRIVATE SERVER</span></div><div id="msgs"></div></div>
+  <div id="clock" class="abs"><span class="moon"></span><span id="clocktxt">3:00 AM</span></div>
+  <div id="cap" class="abs"></div>
+  <div id="black" class="abs"></div>
+  <div id="flash" class="abs"></div>
+</div>
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js", "three/addons/": "/node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+const TL = await (await fetch('/timeline.json')).json();
+const DURATION = TL.duration;
+const L = Object.fromEntries(TL.lines.map((l, i) => [l.id, { ...l, i, end: i + 1 < TL.lines.length ? TL.lines[i + 1].t0 : DURATION }]));
+L.hook.t0 = 0;
+
+const W = 1080, H = 1920;
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2('#0b1230', .012);
+const camera = new THREE.PerspectiveCamera(50, W / H, .05, 800);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+
+// post FX
+const composer = new EffectComposer(renderer);
+composer.setSize(W, H);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(W / 2, H / 2), .75, .5, .93);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vig: { value: 1.0 }, tint: { value: new THREE.Vector3(1, 1, 1) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, vig; uniform vec3 tint; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    void main(){
+      vec2 d = vUv - .5; float r = length(d * vec2(.62, 1.));
+      vec3 col; float ca = .0025 * r;
+      col.r = texture2D(tDiffuse, vUv + d * ca * 2.).r; col.g = texture2D(tDiffuse, vUv).g; col.b = texture2D(tDiffuse, vUv - d * ca * 2.).b;
+      col *= tint;
+      col *= mix(1., smoothstep(.85, .25, r), vig * .85);
+      col += (h(vUv * 1000. + time) - .5) * .045;
+      gl_FragColor = vec4(col, 1.);
+    }` });
+composer.addPass(grade);
+
+// ---------- helpers ----------
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const rng = (() => { let s = 99; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+const RB = (w, h, d, r = .12) => new RoundedBoxGeometry(w, h, d, 3, r);
+const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .65, metalness: 0, ...o });
+function mesh(geo, mat, x = 0, y = 0, z = 0, parent = scene) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }
+
+// ---------- sky ----------
+const skyU = { top: { value: new THREE.Color('#02040f') }, mid: { value: new THREE.Color('#0c1a45') }, bot: { value: new THREE.Color('#1b2f6b') } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyU,
+  vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: 'uniform vec3 top, mid, bot; varying vec3 vP; void main(){ float y = vP.y; vec3 c = y > .12 ? mix(mid, top, smoothstep(.12, .7, y)) : mix(bot, mid, smoothstep(-.05, .12, y)); gl_FragColor = vec4(c, 1.); }' }));
+scene.add(sky);
+const starGeo = new THREE.BufferGeometry(); const sp = [];
+for (let i = 0; i < 2500; i++) { const th = rng() * Math.PI * 2, ph = Math.acos(rng() * .95); sp.push(Math.sin(ph) * Math.cos(th) * 450, Math.cos(ph) * 450, Math.sin(ph) * Math.sin(th) * 450); }
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false }));
+scene.add(stars);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(9, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.8, 1.5), fog: false }));
+moon.position.set(-120, 90, -260); scene.add(moon);
+const sun = new THREE.Mesh(new THREE.SphereGeometry(14, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 1.2), fog: false }));
+scene.add(sun);
+
+// ---------- lights ----------
+const hemi = new THREE.HemisphereLight('#6a80d0', '#101020', .35); scene.add(hemi);
+const key = new THREE.DirectionalLight('#9db4ff', 1.3);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004;
+Object.assign(key.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 200 });
+scene.add(key, key.target);
+
+// ---------- water ----------
+const waterTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(${rng() > .5 ? 255 : 0},${rng() > .5 ? 255 : 0},255,.08)`; g.beginPath(); g.ellipse(rng() * 256, rng() * 256, 10 + rng() * 30, 3 + rng() * 6, 0, 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(30, 30); return t; })();
+const water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshPhysicalMaterial({ color: '#0a2350', roughness: .12, metalness: .1, normalMap: waterTex, normalScale: new THREE.Vector2(.4, .4), envMapIntensity: 1.2 }));
+water.rotation.x = -Math.PI / 2; water.position.y = -.9; water.receiveShadow = true; scene.add(water);
+
+// ---------- island terrain (instanced rounded tiles) ----------
+const HILL = V(-12, 0, -12);
+function tileH(ix, iz) {
+  const x = ix * 2, z = iz * 2;
+  const dh = Math.hypot(x - HILL.x, z - HILL.z);
+  return Math.max(0, 3 - Math.floor(dh / 2.6));
+}
+const heightAt = (x, z) => tileH(Math.round(x / 2), Math.round(z / 2));
+const tiles = [];
+for (let ix = -16; ix <= 16; ix++) for (let iz = -16; iz <= 16; iz++) {
+  const x = ix * 2, z = iz * 2; const r = Math.hypot(x, z) + Math.sin(ix * 1.3) * 1.5 + Math.cos(iz * 1.7) * 1.5;
+  if (r > 29) continue;
+  tiles.push({ x, z, h: tileH(ix, iz), edge: r > 26.5 });
+}
+const grassGeo = RB(2, 1, 2, .14), dirtGeo = RB(2, 1, 2, .1);
+const grassI = new THREE.InstancedMesh(grassGeo, std('#ffffff', { roughness: .9 }), tiles.length);
+let dirtCount = 0; tiles.forEach(t => dirtCount += t.h + 2);
+const dirtI = new THREE.InstancedMesh(dirtGeo, std('#ffffff', { roughness: 1 }), dirtCount);
+{ const m = new THREE.Matrix4(), c = new THREE.Color(); let d = 0;
+  tiles.forEach((t, i) => {
+    m.makeTranslation(t.x, t.h - .5, t.z); grassI.setMatrixAt(i, m);
+    c.set(t.edge ? '#d8c98a' : '#3f9a45').offsetHSL((rng() - .5) * .03, 0, (rng() - .5) * .06); grassI.setColorAt(i, c);
+    for (let k = 0; k < t.h + 2; k++) { m.makeTranslation(t.x, t.h - 1.5 - k, t.z); dirtI.setMatrixAt(d, m); c.set(k < 1 && t.edge ? '#c9b77a' : '#6b4a2e').offsetHSL(0, 0, (rng() - .5) * .05); dirtI.setColorAt(d, c); d++; }
+  }); }
+[grassI, dirtI].forEach(m => { m.castShadow = m.receiveShadow = true; scene.add(m); });
+
+// trees
+const trunkGeo = RB(.7, 2.2, .7, .1), leafGeo = RB(2.6, 2, 2.6, .35), leafGeo2 = RB(1.8, 1.5, 1.8, .3);
+const treeSpots = [[-4, 6], [-8, 2], [10, 4], [14, -4], [2, -10], [-2, 14], [-14, 8], [8, 14], [16, 8], [-18, -2], [4, -16], [-6, -20], [18, -12], [0, 20], [-20, 10], [6, -6], [20, 2], [-10, 18]].map(([x, z]) => (x === 6 && z === -6) ? [-5, -7] : [x, z]);
+treeSpots.forEach(([x, z]) => { const y = heightAt(x, z); const g = new THREE.Group(); g.position.set(x, y, z); scene.add(g);
+  mesh(trunkGeo, std('#5a3b24'), 0, 1.1, 0, g); mesh(leafGeo, std('#2f7d3a'), 0, 2.9, 0, g); mesh(leafGeo2, std('#3c9447'), .2, 4.2, .1, g); g.rotation.y = rng() * 3; });
+// flowers/rocks
+for (let i = 0; i < 60; i++) { const x = (rng() - .5) * 44, z = (rng() - .5) * 44; if (Math.hypot(x, z) > 24) continue;
+  const y = heightAt(x, z); const c = ['#ff5c8a', '#ffe14a', '#ffffff', '#b48cff'][i % 4];
+  mesh(RB(.25, .25, .25, .06), std(c, { emissive: c, emissiveIntensity: .15 }), x, y + .12, z); }
+
+// lamp posts
+const lamps = [];
+function lampPost(x, z, color = '#ffcf7a') { const y = heightAt(x, z); const g = new THREE.Group(); g.position.set(x, y, z); scene.add(g);
+  mesh(RB(.3, 4, .3, .08), std('#2a2a30', { metalness: .6, roughness: .4 }), 0, 2, 0, g);
+  const bulb = mesh(RB(.6, .5, .6, .12), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(4) }), 0, 4.2, 0, g); bulb.castShadow = false;
+  const l = new THREE.PointLight(color, 25, 16, 1.6); l.position.set(0, 4, 0); g.add(l); lamps.push({ l, bulb, color }); return g; }
+lampPost(1.2, -.6); lampPost(-6, 10); lampPost(17, -13);
+
+// campfire
+const FIRE = V(6, 0, 8);
+const fire = new THREE.Group(); fire.position.copy(FIRE); scene.add(fire);
+for (let i = 0; i < 4; i++) { const l = mesh(RB(1.6, .3, .3, .08), std('#4a2e1a'), 0, .2, 0, fire); l.rotation.y = i * Math.PI / 4; }
+for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; mesh(RB(.5, .4, .5, .15), std('#777780'), Math.cos(a) * 1.1, .2, Math.sin(a) * 1.1, fire); }
+const flames = [0, 1, 2].map(i => { const m = new THREE.Mesh(new THREE.ConeGeometry(.45 - i * .1, 1.4 - i * .3, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(...[[6, 2.2, .3], [7, 4, .8], [8, 7, 3]][i]) })); m.position.y = .8; fire.add(m); return m; });
+const fireLight = new THREE.PointLight('#ff8a3a', 60, 20, 1.5); fireLight.position.y = 1.5; fireLight.castShadow = true; fire.add(fireLight);
+const logSeat = mesh(RB(2.4, .5, .7, .15), std('#5a3b24'), FIRE.x - 1.8, .25, FIRE.z + 1.6); logSeat.rotation.y = .7;
+
+// fireflies
+const ffGeo = new THREE.BufferGeometry(); const ffBase = [];
+for (let i = 0; i < 90; i++) ffBase.push([(rng() - .5) * 40, .8 + rng() * 4, (rng() - .5) * 40, rng() * 6]);
+ffGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(90 * 3), 3));
+const fireflies = new THREE.Points(ffGeo, new THREE.PointsMaterial({ color: new THREE.Color(3, 4, 1.2), size: .22, transparent: true, depthWrite: false }));
+scene.add(fireflies);
+
+// ---------- the tower ----------
+const TOWER = V(12, 0, -20), CELL = 1.4, LAYERS = 12;
+const towerCells = [];
+for (let ly = 0; ly < LAYERS; ly++) {
+  const ring = [];
+  for (let i = 0; i < 5; i++) ring.push([i, 0]); for (let j = 1; j < 5; j++) ring.push([4, j]);
+  for (let i = 3; i >= 0; i--) ring.push([i, 4]); for (let j = 3; j >= 1; j--) ring.push([0, j]);
+  ring.forEach(([i, j], k) => {
+    const x = TOWER.x + (i - 2) * CELL, z = TOWER.z + (j - 2) * CELL, y = ly * CELL + CELL / 2;
+    if (j === 4 && i === 2 && ly < 3) return;                               // door gap (front, +z)
+    const win = (ly % 3 === 1) && (i === 2 || j === 2) && !(j === 4 && ly < 3);
+    towerCells.push({ x, y, z, win, ly });
+  });
+}
+const stoneCells = towerCells.filter(c => !c.win), winCells = towerCells.filter(c => c.win);
+const stoneI = new THREE.InstancedMesh(RB(CELL, CELL, CELL, .1), std('#ffffff', { roughness: .85, envMapIntensity: .5 }), stoneCells.length);
+const winI = new THREE.InstancedMesh(RB(CELL, CELL, CELL, .1), new THREE.MeshStandardMaterial({ color: '#ffdd88', emissive: '#ffb84a', emissiveIntensity: 1.6, roughness: .3 }), winCells.length);
+{ const m = new THREE.Matrix4(), c = new THREE.Color();
+  stoneCells.forEach((s, i) => { m.makeTranslation(s.x, s.y, s.z); stoneI.setMatrixAt(i, m); c.set(s.ly % 2 ? '#a9a398' : '#8f7a5c').offsetHSL(0, 0, (rng() - .5) * .06); stoneI.setColorAt(i, c); });
+  winCells.forEach((s, i) => { m.makeTranslation(s.x, s.y, s.z); winI.setMatrixAt(i, m); }); }
+[stoneI, winI].forEach(m => { m.castShadow = m.receiveShadow = true; scene.add(m); });
+const TOP_Y = LAYERS * CELL;
+const topDeck = mesh(RB(7.6, .4, 7.6, .12), std('#8a6a48'), TOWER.x, TOP_Y + .2, TOWER.z);
+mesh(RB(4.2, .2, 4.2, .05), std('#6e5238'), TOWER.x, .1, TOWER.z);                         // inside floor
+function textCanvas(lines, w, h, bg, fg) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((ln, i) => { g.font = ln.f; g.fillText(ln.t, w / 2, h * (i + .5) / lines.length); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+const signG = new THREE.Group(); signG.position.set(TOWER.x, TOP_Y + .4, TOWER.z - 2.6); scene.add(signG);
+mesh(RB(.25, 2.4, .25, .05), std('#4a3220'), -1.9, 1.2, 0, signG); mesh(RB(.25, 2.4, .25, .05), std('#4a3220'), 1.9, 1.2, 0, signG);
+mesh(RB(4.4, 2, .2, .06), std('#6e4a2c'), 0, 2.1, 0, signG);
+const signFace = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 1.75), new THREE.MeshBasicMaterial({ map: textCanvas([{ t: "TOMORROW I'LL", f: 'bold 92px Arial Black' }, { t: 'TELL YOU', f: 'bold 92px Arial Black' }, { t: 'WHO I AM', f: 'bold 92px Arial Black' }], 820, 350, '#2a1a0e', '#ffe9b0'), color: new THREE.Color(1.1, 1.1, 1.1) }));
+signFace.position.set(0, 2.1, .12); signG.add(signFace);
+const beacon = new THREE.PointLight('#ffcf7a', 30, 18, 1.5); beacon.position.set(TOWER.x, TOP_Y + 3, TOWER.z); scene.add(beacon);
+const torch = new THREE.PointLight('#ff9a4a', 0, 8, 1.5); torch.position.set(TOWER.x - 1.6, 2.6, TOWER.z - 1.2); scene.add(torch);
+const torchFlame = mesh(RB(.2, .35, .2, .06), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 3, .6) }), TOWER.x - 2.05, 2.5, TOWER.z - 1.2); torchFlame.castShadow = false;
+const doorPivot = new THREE.Group(); doorPivot.position.set(TOWER.x - CELL / 2, 0, TOWER.z + 2 * CELL - .45); scene.add(doorPivot);
+mesh(RB(CELL, 3 * CELL - .05, .2, .05), std('#7a4a26'), CELL / 2, 1.5 * CELL, 0, doorPivot);
+mesh(RB(.15, .15, .15, .04), std('#ffd24a', { metalness: .9, roughness: .25 }), CELL - .25, 1.9, .14, doorPivot);
+const loneBlock = mesh(RB(CELL, CELL, CELL, .1), std('#b9a27e'), 3, CELL / 2, -12);       // the block dad fails to jump on
+
+// ---------- characters ----------
+function faceTex({ skin, kind = 'neutral', glasses = false, stache = false }) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.clearRect(0, 0, 256, 256);
+  const eye = (x, y) => { g.fillStyle = '#15151a'; g.beginPath(); g.ellipse(x, y, 17, kind === 'shock' ? 26 : 22, 0, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 5, y - 8, 6, 0, 7); g.fill(); };
+  eye(88, 110); eye(168, 110);
+  if (kind === 'shock') { g.fillStyle = '#15151a'; g.beginPath(); g.ellipse(128, 185, 20, 26, 0, 0, 7); g.fill(); }
+  else if (kind === 'happy') { g.strokeStyle = '#15151a'; g.lineWidth = 12; g.lineCap = 'round'; g.beginPath(); g.arc(128, 150, 44, .15 * Math.PI, .85 * Math.PI); g.stroke(); }
+  else { g.strokeStyle = '#15151a'; g.lineWidth = 10; g.lineCap = 'round'; g.beginPath(); g.moveTo(104, 178); g.lineTo(152, 178); g.stroke(); }
+  if (glasses) { g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(54, 80, 66, 60); g.strokeRect(136, 80, 66, 60); g.beginPath(); g.moveTo(120, 105); g.lineTo(136, 105); g.stroke(); }
+  if (stache) { g.fillStyle = '#3a2418'; g.beginPath(); g.ellipse(108, 160, 28, 12, .2, 0, 7); g.ellipse(148, 160, 28, 12, -.2, 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function tagSprite() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 112;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, fog: false }));
+  s.renderOrder = 10; s.userData = { c, t, text: null };
+  s.setText = (text, color = '#ffffff') => { if (s.userData.text === text + color) return; s.userData.text = text + color;
+    const g = c.getContext('2d'); g.clearRect(0, 0, 512, 112); g.font = 'bold 64px Arial'; const w = g.measureText(text).width + 60;
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.roundRect(256 - w / 2, 10, w, 92, 46); g.fill();
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 58); t.needsUpdate = true; };
+  return s;
+}
+function makeChar({ skin = '#f2c79a', shirt, pants, shoes = '#eeeeee', scale = .55, glasses = false, stache = false, hood = null, phones = false, hair = null }) {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const sk = std(skin, { roughness: .55 });
+  mesh(RB(1.6, 1.6, .85, .16), std(shirt), 0, 2.4, 0, body);
+  const head = new THREE.Group(); head.position.y = 3.8; body.add(head);
+  mesh(RB(1.15, 1.1, 1.1, .28), sk, 0, 0, 0, head);
+  const faces = {}; ['neutral', 'shock', 'happy'].forEach(k => faces[k] = faceTex({ skin, kind: k, glasses, stache }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshStandardMaterial({ map: faces.neutral, transparent: true, roughness: .5 }));
+  face.position.z = .556; head.add(face);
+  if (hair) { mesh(RB(1.22, .35, 1.18, .12), std(hair), 0, .5, -.02, head); mesh(RB(1.22, .8, .3, .1), std(hair), 0, .2, -.45, head); }
+  if (hood) { mesh(RB(1.35, 1.2, .45, .2), std(hood), 0, .05, -.5, head); mesh(RB(1.35, .3, 1.2, .12), std(hood), 0, .6, -.05, head); }
+  if (phones) { mesh(RB(1.35, .16, .3, .06), std('#1a1a22'), 0, .68, 0, head);
+    for (const x of [-.66, .66]) { mesh(RB(.22, .55, .55, .1), std('#1a1a22'), x, .1, 0, head);
+      mesh(RB(.05, .2, .2, .04), new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 3, 4) }), x * 1.2, .1, 0, head); } }
+  const limb = (mat, x, y, w = .72, len = 1.6) => { const p = new THREE.Group(); p.position.set(x, y, 0); mesh(RB(w, len, w, .14), mat, 0, -len / 2, 0, p); body.add(p); return p; };
+  const armL = limb(std(shirt), -1.18, 3.15), armR = limb(std(shirt), 1.18, 3.15);
+  [armL, armR].forEach(a => mesh(RB(.66, .45, .66, .14), sk, 0, -1.5, 0, a));
+  const legL = limb(std(pants), -.4, 1.6, .76), legR = limb(std(pants), .4, 1.6, .76);
+  [legL, legR].forEach(l => mesh(RB(.8, .3, .95, .1), std(shoes), 0, -1.5, .08, l));
+  const tag = tagSprite(); tag.position.y = 5.25; tag.scale.set(3.4, .75, 1); root.add(tag);
+  root.scale.setScalar(scale); scene.add(root);
+  return { root, body, head, armL, armR, legL, legR, tag, face, faces, setFace(k) { face.material.map = faces[k]; } };
+}
+const me = makeChar({ shirt: '#ff7a1f', pants: '#2b3350', hair: '#2a1c12', phones: true });
+const dad = makeChar({ skin: '#e9b98c', shirt: '#4a5a6a', pants: '#2a2a2a', shoes: '#333', scale: .62, glasses: true, stache: true, hood: '#3a4756' });
+me.tag.setText('You', '#7fe3ff');
+
+const POSE = {
+  idle: t => ({ aL: Math.sin(t * 2) * .05, aR: -Math.sin(t * 2) * .05, aLz: -.06, aRz: .06, by: Math.sin(t * 2) * .02 }),
+  stand: () => ({ aLz: -.04, aRz: .04 }),
+  walk: t => { const w = Math.sin(t * 8); return { aL: w * .6, aR: -w * .6, lL: -w * .6, lR: w * .6, by: Math.abs(Math.cos(t * 8)) * .08 }; },
+  run: t => { const w = Math.sin(t * 15); return { aL: w * 1.1, aR: -w * 1.1, lL: -w, lR: w, by: Math.abs(Math.cos(t * 15)) * .25, bx: -.18 }; },
+  sit: t => ({ lL: -1.5, lR: -1.5, by: -1.35, aL: -.3, aR: -.3, bx: .0 + Math.sin(t) * .02 }),
+  sitFire: t => ({ lL: -1.5, lR: -1.4, by: -1.1, aL: -.9, aR: -.9, aLz: .2, aRz: -.2, hx: .15 }),
+  crouch: t => ({ lL: -1.0, lR: -.2, by: -.6, bx: .35, aL: -.5, aR: -1.1, hx: -.2, hy: Math.sin(t * 1.3) * .1 }),
+  wave: t => ({ aR: -2.7, aRz: .5 + Math.sin(t * 9) * .35, aL: .1, hz: .08 }),
+  shock: () => ({ aL: -.6, aR: -.6, aLz: -.5, aRz: .5, bx: -.12 }),
+  jump: u => ({ aL: -2.5, aR: -2.5, aLz: -.3, aRz: .3, lL: -.5, lR: .3 }),
+  fallen: () => ({ bx: -1.45, by: .35, aL: -2.8, aR: -2.6, lL: -.1, lR: .2 }),
+  place: t => ({ aR: -1.9 + Math.max(0, Math.sin(t * 7)) * .5, aL: -.2 }),
+};
+function place(ch, pos, yaw, o = {}) {
+  ch.root.visible = true; ch.root.position.copy(pos); ch.root.rotation.set(0, yaw, 0);
+  ch.armL.rotation.set(o.aL || 0, 0, o.aLz || 0); ch.armR.rotation.set(o.aR || 0, 0, o.aRz || 0);
+  ch.legL.rotation.set(o.lL || 0, 0, 0); ch.legR.rotation.set(o.lR || 0, 0, 0);
+  ch.body.position.set(0, o.by || 0, 0); ch.body.rotation.set(o.bx || 0, 0, o.bz || 0);
+  ch.head.rotation.set(o.hx || 0, o.hy || 0, o.hz || 0);
+}
+const G = (x, z) => V(x, heightAt(x, z), z);
+const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
+
+// ---------- overlays ----------
+const $ = id => document.getElementById(id);
+const capEl = $('cap'), msgs = $('msgs'), clocktxt = $('clocktxt'), flashEl = $('flash'), blackEl = $('black');
+const EMPH = new Set(['3', 'AM', 'NO', 'NAME', 'WATCHING', 'RAN', 'NOT', 'GIANT', 'TOWER', 'TOMORROW', 'WHO', 'DAD', 'DAD.', 'USERNAME', 'EXACTLY', 'NIGHT', 'SHIFTS']);
+const display = s => s.replace(/three A\.M\.?/gi, '3 AM').replace(/Three A\.M\.?/g, '3 AM');
+const capLines = TL.lines.map(l => {
+  const words = display(l.text).split(/\s+/).filter(Boolean);
+  const wts = words.map(w => w.replace(/[^A-Za-z0-9']/g, '').length + 2); const tot = wts.reduce((a, b) => a + b, 0);
+  let acc = l.t0; const ws = words.map((w, i) => { const a = acc; acc += (l.t1 - l.t0) * wts[i] / tot; return { w, a, b: acc }; });
+  const chunks = []; let cur = [];
+  ws.forEach((w, i) => { cur.push(w); if (cur.length >= 4 || /[.,!?]$/.test(w.w) || i === ws.length - 1) { chunks.push(cur); cur = []; } });
+  return { ...l, chunks };
+});
+let capKey = '';
+function updateCaption(t) {
+  let chunk = null, word = null;
+  for (const l of capLines) { if (t < l.t0 - .05 || t > l.end) continue;
+    for (let i = 0; i < l.chunks.length; i++) { const c = l.chunks[i]; const nextA = i + 1 < l.chunks.length ? l.chunks[i + 1][0].a : l.end;
+      if (t >= c[0].a - .05 && t < nextA) { chunk = c; word = c.find(w => t >= w.a && t < w.b) || null; } } }
+  const k = chunk ? chunk[0].a : '';
+  if (k !== capKey) { capKey = k; capEl.innerHTML = chunk ? chunk.map(w => `<span class="${EMPH.has(w.w.replace(/[^A-Za-z0-9]/g, '').toUpperCase()) ? 'em' : ''}">${w.w}</span>`).join(' ') : ''; }
+  if (!chunk) return;
+  [...capEl.children].forEach((s, i) => s.classList.toggle('cur', chunk[i] === word));
+  const since = t - chunk[0].a; capEl.style.transform = `scale(${1 + .12 * Math.max(0, 1 - since / .12)})`;
+}
+const MSG = {
+  sys: n => `<div class="sys">[Server] ${n} joined the game.</div>`,
+};
+let msgKey = '';
+function setMsgs(list) { const k = list.join('|'); if (k !== msgKey) { msgKey = k; msgs.innerHTML = list.join(''); } }
+function fmtClock(m) { const h = Math.floor(m / 60), mm = Math.floor(m % 60); const hh = ((h + 11) % 12) + 1; return `${hh}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
+
+// ---------- time-of-day ----------
+function setTime(dawn, t) {
+  const nTop = new THREE.Color('#02040f'), nMid = new THREE.Color('#0c1a45'), nBot = new THREE.Color('#1b2f6b');
+  const dTop = new THREE.Color('#3a63b8'), dMid = new THREE.Color('#f29a6a'), dBot = new THREE.Color('#ffd27a');
+  skyU.top.value.copy(nTop).lerp(dTop, dawn); skyU.mid.value.copy(nMid).lerp(dMid, dawn); skyU.bot.value.copy(nBot).lerp(dBot, dawn);
+  stars.material.opacity = 1 - dawn; moon.visible = dawn < .6;
+  sun.position.set(40, lerp(-30, 28, dawn), 300); sun.visible = dawn > .05;
+  key.color.set(dawn > .5 ? '#ffc48a' : '#9db4ff'); key.intensity = lerp(1.1, 1.7, dawn);
+  hemi.color.set(dawn > .5 ? '#ffd9b0' : '#6a80d0'); hemi.intensity = lerp(.35, 1.0, dawn);
+  scene.environmentIntensity = lerp(.18, .7, dawn);
+  scene.fog.color.copy(new THREE.Color('#0b1230').lerp(new THREE.Color('#f0a878'), dawn)); scene.fog.density = lerp(.012, .006, dawn);
+  renderer.toneMappingExposure = lerp(1.2, .85, dawn);
+  lamps.forEach(({ l, bulb }) => { l.intensity = 25 * (1 - dawn); bulb.visible = dawn < .7; });
+  grade.uniforms.tint.value.set(lerp(.92, 1.05, dawn), lerp(.97, 1.0, dawn), lerp(1.12, .92, dawn));
+}
+
+// ---------- shots ----------
+let shake = 0, T = 0;
+function cam(pos, look, fov = 50) {
+  const hx = Math.sin(T * .9) * .04 + Math.sin(T * 53) * shake, hy = Math.sin(T * 1.3 + 1) * .03 + Math.sin(T * 41) * shake;
+  camera.position.set(pos.x + hx, pos.y + hy, pos.z); camera.lookAt(look); camera.fov = fov; camera.updateProjectionMatrix();
+}
+const uOf = (id, t) => clamp((t - L[id].t0) / (L[id].end - L[id].t0), 0, 1);
+const inL = (id, t) => t >= L[id].t0 && t < L[id].end;
+// where "And that's exactly why" starts: cut back to the hook shot there
+const endLine = capLines[L.end.i]; const AND_T = endLine.chunks.flat().find(w => /^And$/i.test(w.w)).a - .05;
+const HILLTOP = G(HILL.x, HILL.z);
+
+function hookShot(t, k) {       // the stranger on the hill under the moon (also the final shot => seamless loop)
+  setTime(0, t);
+  place(dad, HILLTOP, .55, POSE.stand()); dad.tag.setText('???', '#ffffff'); dad.setFace('neutral');
+  cam(V(lerp(-6.2, -6.9, k), lerp(4.2, 4.5, k), lerp(-1.2, -2.6, k)), V(-12.6, 6.0, -13.5), 44);
+}
+
+function shot(t) {
+  T = t; shake = 0;
+  me.root.visible = dad.root.visible = false;
+  me.setFace('neutral'); dad.setFace('neutral');
+  dad.tag.visible = me.tag.visible = true;
+  stoneI.count = stoneCells.length; winI.count = winCells.length;
+  signG.visible = true; doorPivot.rotation.y = 0; torch.intensity = 0; torchFlame.visible = true; loneBlock.visible = false;
+  stars.rotation.y = t * .004;
+  // world motion
+  flames.forEach((f, i) => { f.scale.set(1 + .15 * Math.sin(t * 17 + i), 1 + .25 * Math.sin(t * 13 + i * 2), 1); f.rotation.y = t * (2 + i); });
+  fireLight.intensity = 55 + 12 * Math.sin(t * 23) + 8 * Math.sin(t * 37);
+  waterTex.offset.set(t * .01, t * .006);
+  const ff = ffGeo.attributes.position; ffBase.forEach((b, i) => ff.setXYZ(i, b[0] + Math.sin(t * .6 + b[3]) * 1.5, b[1] + Math.sin(t * 1.1 + b[3] * 2) * .5, b[2] + Math.cos(t * .5 + b[3]) * 1.5)); ff.needsUpdate = true;
+  fireflies.material.opacity = .6 + .4 * Math.sin(t * 3);
+  key.position.set(TOWER.x * .0 - 20, 40, -30); key.target.position.set(0, 0, -4);
+
+  const chatBase = [`<div class="sys">[Server] You joined.</div>`];
+  let chat = [...chatBase, MSG.sys('???')];
+  let minutes = 180;   // 3:00 AM
+
+  if (t < L.link.t0) {                                       // HOOK
+    hookShot(t, uOf('hook', t));
+  } else if (inL('link', t)) {                               // nobody else has the link
+    setTime(0, t); chat = chatBase; minutes = 165 + 10 * uOf('link', t);
+    place(me, V(FIRE.x - 1.8, .2, FIRE.z + 1.6), yawTo(V(FIRE.x - 1.8, 0, FIRE.z + 1.6), FIRE), POSE.sitFire(t));
+    const u = uOf('link', t); const a = lerp(.3, .9, u);
+    cam(V(FIRE.x + Math.sin(a) * 7, 3.2, FIRE.z + Math.cos(a) * 7), V(FIRE.x - 1, 1.2, FIRE.z + .8), 46);
+  } else if (inL('stay', t)) {                               // stayed awake (time-lapse)
+    setTime(0, t); chat = chatBase; const u = uOf('stay', t); minutes = 175 + 4.9 * u;
+    stars.rotation.y = t * .004 + u * .6;
+    place(me, V(FIRE.x - 1.8, .2, FIRE.z + 1.6), yawTo(V(FIRE.x - 1.8, 0, FIRE.z + 1.6), FIRE), POSE.sitFire(t));
+    me.head.rotation.x = .15 + Math.max(0, Math.sin(t * 2.2)) * .35;                  // nodding off
+    cam(V(FIRE.x - 4.5, 2.2, FIRE.z + 5.5), V(FIRE.x - 1.6, 1.3, FIRE.z + 1.4), 40 - 6 * u);
+  } else if (inL('join', t)) {                               // a player with no name joined
+    setTime(0, t); const u = uOf('join', t);
+    const joinT = L.join.t0 + .9; chat = t < joinT ? chatBase : [...chatBase, MSG.sys('???')]; minutes = 180;
+    place(me, V(FIRE.x - 1.8, .2, FIRE.z + 1.6), yawTo(V(FIRE.x - 1.8, 0, FIRE.z + 1.6), FIRE), POSE.sitFire(t));
+    if (t > joinT) { me.head.rotation.y = -1.0 * smooth(joinT, joinT + .4, t); me.setFace('shock'); }
+    if (t > joinT + .6) { place(dad, G(0, 0), yawTo(G(0, 0), FIRE), POSE.stand()); dad.tag.setText('???'); }
+    if (t < joinT + .6) cam(V(FIRE.x - 3.2, 2.0, FIRE.z + 4.2), V(FIRE.x - 1.8, 1.5, FIRE.z + 1.6), 38);
+    else cam(V(FIRE.x - 2.4, 2.0, FIRE.z + 3.4), V(0, 1.6, 0), lerp(34, 26, smooth(joinT + .6, L.join.end, t)));
+  } else if (inL('watch', t)) {                              // just standing there, watching
+    setTime(0, t); const u = uOf('watch', t); minutes = 181;
+    if (u > .35) chat = [...chat, `<div class="me">You: who are you??</div>`];
+    place(dad, G(0, 0), yawTo(G(0, 0), FIRE), POSE.stand()); dad.tag.setText('???');
+    place(me, V(FIRE.x - 1.8, .2, FIRE.z + 1.6), -2.4, POSE.sitFire(t)); me.setFace('shock');
+    shake = .004;
+    cam(V(lerp(4.6, 4.0, u), lerp(2.3, 2.1, u), lerp(6.4, 5.6, u)), V(0, 1.6, 0), lerp(30, 24, u));
+  } else if (inL('ran', t)) {                                // walked closer -> they ran
+    setTime(0, t); const u = uOf('ran', t); minutes = 182;
+    chat = [...chat, `<div class="me">You: who are you??</div>`];
+    const a = V(FIRE.x - 2.6, 0, FIRE.z - .6), b = V(2.2, 0, 2.4);
+    const mp = a.clone().lerp(b, smooth(0, .55, u)); place(me, mp, yawTo(a, b), u < .55 ? POSE.walk(t) : POSE.stand());
+    const dp = u < .5 ? G(0, 0) : G(0, 0).lerp(V(8, 0, -14), (u - .5) / .5 * .55);
+    place(dad, dp, u < .5 ? yawTo(G(0, 0), mp) : yawTo(G(0, 0), V(8, 0, -14)), u < .5 ? POSE.stand() : POSE.run(t)); dad.tag.setText('???');
+    cam(V(mp.x + 2.5, 3.0, mp.z + 5.0), V(1, 1.5, -2), 48);
+  } else if (inL('follow', t)) {                             // chase through trees -> the tower
+    setTime(0, t); const u = uOf('follow', t); minutes = 183;
+    chat = [...chat, `<div class="me">You: who are you??</div>`];
+    if (u < .6) {
+      const k = u / .6, a = V(2.2, 0, 2.4), b = V(8.5, 0, -11);
+      const mp = a.clone().lerp(b, k); place(me, mp, yawTo(a, b), POSE.run(t));
+      const dp = a.clone().lerp(b, Math.min(1, k + .35)).add(V(0, 0, -2)); place(dad, dp, yawTo(a, b), POSE.run(t + .2)); dad.tag.setText('???');
+      dad.root.visible = k < .75;
+      cam(mp.clone().add(V(1.6, 3.2, 6.8)), mp.clone().add(V(-.5, 1.0, -6)), 52);
+    } else {                                                 // reveal the tower
+      const k = (u - .6) / .4; place(me, V(9.6, 0, -12.2), Math.PI - .25, POSE.stand()); me.tag.visible = false;
+      cam(V(lerp(7.6, 6.8, k), lerp(2.0, 2.6, k), lerp(-5.5, -4.6, k)), V(12, lerp(5, 9, k), -20), lerp(50, 58, k));
+    }
+  } else if (inL('build', t)) {                              // time-lapse: built block by block
+    const u = uOf('build', t); setTime(0, t); minutes = 183;
+    stars.rotation.y = u * 2.2;
+    const n = Math.floor(smooth(0, .92, u) * towerCells.length);
+    stoneI.count = stoneCells.filter(c => towerCells.indexOf(c) < n).length; winI.count = winCells.filter(c => towerCells.indexOf(c) < n).length;
+    const top = Math.floor(n / 16) * CELL + 1;
+    if (n < towerCells.length) { const c = towerCells[Math.min(n, towerCells.length - 1)]; place(dad, V(c.x, c.y + CELL / 2, c.z + .2), Math.PI, POSE.place(t)); dad.tag.setText('???'); }
+    const a = lerp(.4, 2.4, u);
+    cam(V(TOWER.x + Math.sin(a) * 17, lerp(3, top + 4, u), TOWER.z + Math.cos(a) * 17), V(TOWER.x, top * .6, TOWER.z), 52);
+  } else if (inL('sign', t)) {                               // the sign at the top
+    setTime(0, t); const u = uOf('sign', t); minutes = 184;
+    place(me, V(TOWER.x - 2.3, TOP_Y + .4, TOWER.z + 1.4), Math.PI + .6, POSE.stand()); me.tag.visible = false;
+    cam(V(TOWER.x + lerp(2.6, 1.2, u), TOP_Y + lerp(3.2, 2.6, u), TOWER.z + lerp(5, 3.2, u)), V(TOWER.x, TOP_Y + 2.2, TOWER.z - 2.6), lerp(50, 40, u));
+  } else if (inL('hide', t)) {                               // next night, hiding inside
+    setTime(0, t); const u = uOf('hide', t); minutes = 2 * 60 + 55 + 4.9 * u;
+    chat = [`<div class="sys">[Server] You joined.</div>`];
+    torch.intensity = 14 + Math.sin(t * 19) * 3;
+    place(me, V(TOWER.x + 1.15, .2, TOWER.z + 1.5), Math.PI + .9, POSE.crouch(t)); me.tag.visible = false;
+    cam(V(TOWER.x - 1.4, 1.9, TOWER.z - 1.6), V(TOWER.x + .3, 1.3, TOWER.z + 2.6), 56);
+  } else if (inL('open', t)) {                               // the door opens
+    setTime(0, t); const u = uOf('open', t); minutes = 180;
+    chat = [`<div class="sys">[Server] You joined.</div>`, MSG.sys('???')];
+    torch.intensity = 14 + Math.sin(t * 19) * 3;
+    doorPivot.rotation.y = -1.9 * smooth(.25, .75, u);
+    place(me, V(TOWER.x + 1.15, .2, TOWER.z + 1.5), Math.PI + .9, POSE.crouch(t)); me.tag.visible = false; me.setFace('shock');
+    place(dad, V(TOWER.x, .2, TOWER.z + 3.4 - 1.0 * smooth(.6, 1, u)), Math.PI, u > .6 ? POSE.walk(t) : POSE.stand()); dad.tag.setText('???');
+    shake = .01;
+    cam(V(TOWER.x - 1.3, 1.9, TOWER.z - 1.6), V(TOWER.x, 1.8, TOWER.z + 3), 52);
+  } else if (inL('name', t)) {                               // scrambled name resolves
+    setTime(0, t); const u = uOf('name', t); minutes = 180;
+    torch.intensity = 16;
+    doorPivot.rotation.y = -1.9;
+    place(dad, V(TOWER.x, .2, TOWER.z + 2.3), Math.PI, POSE.stand());
+    const NAME = 'SuperDad_79', CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#$%';
+    const res = Math.floor(smooth(.1, .95, u) * NAME.length);
+    let s = ''; for (let i = 0; i < NAME.length; i++) s += i < res ? NAME[i] : CH[Math.floor((Math.sin(t * 40 + i * 7) * .5 + .5) * CH.length) % CH.length];
+    dad.tag.setText(s, res >= NAME.length ? '#8aff8a' : '#ffffff');
+    dad.root.visible = true;
+    cam(V(TOWER.x + .4, 2.3, TOWER.z - 1.8), V(TOWER.x, 2.9, TOWER.z + 2.3), lerp(60, 48, u));
+    chat = [`<div class="sys">[Server] You joined.</div>`, `<div class="sys">[Server] ${s} joined the game.</div>`];
+  } else if (inL('dad', t)) {                                // it was my dad
+    setTime(0, t); const u = uOf('dad', t); minutes = 181;
+    torch.intensity = 16; doorPivot.rotation.y = -1.9;
+    place(dad, V(TOWER.x, .2, TOWER.z + 2.2), Math.PI - .3, POSE.wave(t)); dad.tag.setText('SuperDad_79', '#8aff8a'); dad.setFace('happy');
+    place(me, V(TOWER.x + 1.0, .2, TOWER.z + .6), Math.PI + 2.4, POSE.shock()); me.setFace('shock'); me.tag.visible = false;
+    chat = [`<div class="sys">[Server] You joined.</div>`, MSG.sys('SuperDad_79'), `<div class="dad">SuperDad_79: hi buddy :)</div>`];
+    shake = .02 * (1 - u);
+    cam(V(TOWER.x - 1.2, 2.0, TOWER.z - 1.4), V(TOWER.x + .3, 1.8, TOWER.z + 1.8), 50);
+  } else if (inL('why', t)) {                                // night shifts -> learning -> sunrise
+    const u = uOf('why', t); minutes = lerp(181, 372, smooth(.62, 1, u));
+    chat = [`<div class="sys">[Server] You joined.</div>`, MSG.sys('SuperDad_79'), `<div class="dad">SuperDad_79: hi buddy :)</div>`, `<div class="dad">SuperDad_79: how do u jump</div>`];
+    if (u < .33) {                                           // dad failing a jump (flashback)
+      setTime(0, t); const k = u / .33; loneBlock.visible = true; dad.tag.setText('SuperDad_79', '#8aff8a');
+      const a = V(3, 0, -9.2), b = V(3, CELL, -11.6);
+      if (k < .3) place(dad, a, Math.PI, POSE.stand());
+      else if (k < .6) { const j = (k - .3) / .3; const p = a.clone().lerp(V(3, 0, -10.2), j); p.y = 2.0 * 4 * j * (1 - j); place(dad, p, Math.PI, POSE.jump(j)); }
+      else place(dad, V(3, 0, -9.6), Math.PI, POSE.fallen());
+      dad.setFace(k > .6 ? 'shock' : 'neutral');
+      cam(V(7.5, 2.4, -8), V(3, 1.2, -10.5), 44);
+    } else if (u < .62) {                                    // building the tower alone
+      setTime(0, t); const k = (u - .33) / .29;
+      const n = Math.floor(lerp(.55, .75, k) * towerCells.length);
+      stoneI.count = stoneCells.filter(c => towerCells.indexOf(c) < n).length; winI.count = winCells.filter(c => towerCells.indexOf(c) < n).length;
+      const c = towerCells[n]; place(dad, V(c.x, c.y + CELL / 2, c.z), .7, POSE.place(t)); dad.tag.setText('SuperDad_79', '#8aff8a'); dad.setFace('happy');
+      cam(V(TOWER.x + 7, c.y + 2.5, TOWER.z + 8), V(c.x, c.y + 1, c.z), 46);
+    } else {                                                 // sunrise, together on top
+      const k = (u - .62) / .38; setTime(smooth(0, 1, k) * .9, t);
+      place(me, V(TOWER.x - .9, TOP_Y + .4, TOWER.z + 3.3), 0, POSE.sit(t)); place(dad, V(TOWER.x + .9, TOP_Y + .4, TOWER.z + 3.3), 0, POSE.sit(t + 1));
+      dad.tag.setText('SuperDad_79', '#8aff8a'); dad.setFace('happy'); me.setFace('happy');
+      dad.head.rotation.y = .35; me.head.rotation.y = -.2;
+      signG.visible = false; me.tag.visible = dad.tag.visible = false;
+      cam(V(TOWER.x, TOP_Y + 3.4, TOWER.z - 4.6), V(TOWER.x, TOP_Y + .2, TOWER.z + 14), 50);
+    }
+  } else {                                                   // END: "He built all of this for us. And that's exactly why..."
+    chat = [`<div class="sys">[Server] You joined.</div>`, MSG.sys('SuperDad_79'), `<div class="dad">SuperDad_79: same time tomorrow? :)</div>`];
+    if (t < AND_T) {
+      const u = clamp((t - L.end.t0) / (AND_T - L.end.t0), 0, 1); setTime(.9 + .1 * u, t); minutes = 373;
+      place(me, V(TOWER.x - .9, TOP_Y + .4, TOWER.z + 3.3), 0, POSE.sit(t)); place(dad, V(TOWER.x + .9, TOP_Y + .4, TOWER.z + 3.3), 0, POSE.sit(t + 1));
+      dad.tag.setText('SuperDad_79', '#8aff8a'); dad.setFace('happy'); me.setFace('happy'); me.armR.rotation.set(-2.4, 0, .6);
+      cam(V(TOWER.x + lerp(4, 10, u), TOP_Y + lerp(4, 7, u), TOWER.z + lerp(10, 18, u)), V(TOWER.x, TOP_Y + 1, TOWER.z + 2), 50);
+    } else {                                                 // cut back to the hook shot => seamless loop
+      chat = [...chatBase, MSG.sys('???')];
+      const u = clamp((t - AND_T) / (DURATION - AND_T), 0, 1);
+      hookShot(t, -.35 * (1 - u));                           // ends on the exact opening framing
+      minutes = 180;
+    }
+  }
+  setMsgs(chat);
+  clocktxt.textContent = fmtClock(minutes);
+}
+
+function renderAt(t) {
+  t = clamp(t, 0, DURATION - 1e-4);
+  shot(t); updateCaption(t);
+  grade.uniforms.time.value = t * 10;
+  let f = 0; if (inL('build', t) && t < L.build.t0 + .25) f = .6 * (1 - (t - L.build.t0) / .25);
+  if (inL('dad', t) && t < L.dad.t0 + .3) f = .5 * (1 - (t - L.dad.t0) / .3);
+  flashEl.style.opacity = f;
+  let b = 0; if (inL('hide', t) && t < L.hide.t0 + .35) b = 1 - (t - L.hide.t0) / .35;
+  blackEl.style.opacity = b;
+  composer.render();
+}
+window.renderAt = renderAt;
+window.DURATION = DURATION;
+window.EVENTS = { lines: TL.lines, AND_T };
+window.ready = true;
+if (!navigator.webdriver) { const t0 = performance.now(); (function loop() { renderAt(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); })(); }
+</script>
+</body>
+</html>

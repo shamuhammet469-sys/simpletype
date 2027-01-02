@@ -1,0 +1,95 @@
+{
+ "lines": [
+  {
+   "id": "hook",
+   "text": "Someone joins my private server every night at three A.M.",
+   "t0": 0.25,
+   "t1": 3.866
+  },
+  {
+   "id": "link",
+   "text": "Nobody else has the link. Not even my best friend.",
+   "t0": 4.116,
+   "t1": 7.164
+  },
+  {
+   "id": "stay",
+   "text": "So last night, I stayed awake to catch them.",
+   "t0": 7.364,
+   "t1": 9.959
+  },
+  {
+   "id": "join",
+   "text": "At exactly three A.M... a player with no name joined.",
+   "t0": 10.309,
+   "t1": 13.837
+  },
+  {
+   "id": "watch",
+   "text": "They didn't talk. They just stood there. Watching me.",
+   "t0": 14.137,
+   "t1": 16.591
+  },
+  {
+   "id": "ran",
+   "text": "When I walked closer... they ran.",
+   "t0": 16.891,
+   "t1": 18.779
+  },
+  {
+   "id": "follow",
+   "text": "I followed them to the edge of the map, and found something that was NOT there yesterday.",
+   "t0": 18.979,
+   "t1": 23.66
+  },
+  {
+   "id": "build",
+   "text": "A giant tower. Built block by block. Every single night.",
+   "t0": 23.91,
+   "t1": 27.417
+  },
+  {
+   "id": "sign",
+   "text": "At the top was a sign. It said: tomorrow, I'll tell you who I am.",
+   "t0": 27.667,
+   "t1": 31.494
+  },
+  {
+   "id": "hide",
+   "text": "So tonight, I hid behind the door, and waited.",
+   "t0": 31.944,
+   "t1": 34.54
+  },
+  {
+   "id": "open",
+   "text": "Three A.M. The door opened...",
+   "t0": 34.84,
+   "t1": 36.754
+  },
+  {
+   "id": "name",
+   "text": "and I finally saw their username.",
+   "t0": 37.104,
+   "t1": 38.861
+  },
+  {
+   "id": "dad",
+   "text": "It was my dad.",
+   "t0": 39.461,
+   "t1": 40.46
+  },
+  {
+   "id": "why",
+   "text": "He works night shifts. He's been secretly learning the game, so he could finally play with me.",
+   "t0": 40.96,
+   "t1": 45.958
+  },
+  {
+   "id": "end",
+   "text": "He built all of this for us. And that's exactly why...",
+   "t0": 46.258,
+   "t1": 49.331
+  }
+ ],
+ "AND_T": 47.94275806451615
+}

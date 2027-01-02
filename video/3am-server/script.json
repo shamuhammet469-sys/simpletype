@@ -1,0 +1,17 @@
+[
+ {"id":"hook",    "text":"Someone joins my private server every night at three A.M.", "pause":0.25},
+ {"id":"link",    "text":"Nobody else has the link. Not even my best friend.", "pause":0.2},
+ {"id":"stay",    "text":"So last night, I stayed awake to catch them.", "pause":0.35},
+ {"id":"join",    "text":"At exactly three A.M... a player with no name joined.", "pause":0.3},
+ {"id":"watch",   "text":"They didn't talk. They just stood there. Watching me.", "pause":0.3},
+ {"id":"ran",     "text":"When I walked closer... they ran.", "pause":0.2},
+ {"id":"follow",  "text":"I followed them to the edge of the map, and found something that was NOT there yesterday.", "pause":0.25},
+ {"id":"build",   "text":"A giant tower. Built block by block. Every single night.", "pause":0.25},
+ {"id":"sign",    "text":"At the top was a sign. It said: tomorrow, I'll tell you who I am.", "pause":0.45},
+ {"id":"hide",    "text":"So tonight, I hid behind the door, and waited.", "pause":0.3},
+ {"id":"open",    "text":"Three A.M. The door opened...", "pause":0.35},
+ {"id":"name",    "text":"and I finally saw their username.", "pause":0.6},
+ {"id":"dad",     "text":"It was my dad.", "pause":0.5},
+ {"id":"why",     "text":"He works night shifts. He's been secretly learning the game, so he could finally play with me.", "pause":0.3},
+ {"id":"end",     "text":"He built all of this for us. And that's exactly why...", "pause":0.0}
+]
