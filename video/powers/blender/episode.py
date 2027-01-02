@@ -683,20 +683,47 @@ def signature():
     for n in WORLD.node_tree.nodes:
         if n.type == 'VALUE': sig.append(round(n.outputs[0].default_value, 3))
         if n.type == 'BACKGROUND': sig.append(round(n.inputs['Strength'].default_value, 3))
-    return hash(tuple(map(str, sig)))
-prev_sig, prev_path = None, None
-for i, t in enumerate(times):
-    if not ONLY and i % NS != K: continue
-    path = os.path.join(OUT, f't{t:07.3f}.png' if ONLY else f'f{i:05d}.png')
-    if not ONLY and os.path.exists(path) and os.path.getsize(path) > 10000: continue
+    return hashlib.md5(repr(sig).encode()).hexdigest()
+import hashlib
+
+def render_one(i, t, path, prev):
+    """prev = (sig, path) of the last rendered frame; returns the new prev."""
     t0 = time.time(); state(t)
     for o in ALL_LIGHTS:
         h = o.data.energy <= 0.001
         if o.hide_render != h: o.hide_render = h
     sg = signature() if not ONLY else None
-    if sg is not None and sg == prev_sig and prev_path and os.path.exists(prev_path):
-        shutil.copyfile(prev_path, path); print('COPY', i, flush=True); prev_path = path; continue
+    if sg is not None and sg == prev[0] and prev[1] and os.path.exists(prev[1]):
+        shutil.copyfile(prev[1], path); print('COPY', i, flush=True); return (sg, path)
     sc.render.filepath = path; bpy.ops.render.render(write_still=True)
-    prev_sig, prev_path = sg, path
     print('FRAME', i, round(time.time() - t0, 1), flush=True)
+    return (sg, path)
+
+todo = []
+for i, t in enumerate(times):
+    if not ONLY and i % NS != K: continue
+    path = os.path.join(OUT, f't{t:07.3f}.png' if ONLY else f'f{i:05d}.png')
+    if not ONLY and os.path.exists(path) and os.path.getsize(path) > 10000: continue
+    todo.append((i, t, path))
+
+# Blender's software renderer segfaults after ~18 renders in one process. The scene is built once here;
+# each batch renders in a forked child, so a crash costs one frame instead of a full rebuild.
+BATCH = int(os.environ.get('BATCH', 12))
+STATE = os.path.join(OUT, f'_prev_{K}.json')
+while todo:
+    batch = todo[:BATCH]
+    pid = os.fork()
+    if pid == 0:
+        try:
+            prev = tuple(json.load(open(STATE))) if os.path.exists(STATE) else (None, None)
+            for i, t, path in batch:
+                prev = render_one(i, t, path, prev)
+                json.dump(list(prev), open(STATE, 'w'))
+        finally:
+            sys.stdout.flush(); os._exit(0)
+    os.waitpid(pid, 0)
+    done = [b for b in batch if os.path.exists(b[2]) and os.path.getsize(b[2]) > 10000]
+    if not done:
+        print('batch failed, retrying', batch[0][0], flush=True)
+    todo = [b for b in todo if b not in done]
 print('DONE shard', K)

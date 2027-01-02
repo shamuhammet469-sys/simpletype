@@ -12,6 +12,7 @@ W, H, FPS, SRC_FPS = 1080, 1920, 24, 12
 FONT = os.path.join(HERE, 'assets', 'Montserrat.ttf')
 D = json.load(open(os.path.join(HERE, 'audio', 'words.json')))
 DUR = D['duration'] + 0.6
+if os.environ.get('LIMIT'): DUR = float(os.environ['LIMIT'])
 STOP = set('a an the in of to and or but is are was were it its it\'s i me my we us our you your he his she her they them their '
            'on at for with by from as has have had be been this that there then so if one up out off no not yet who what'.split())
 
@@ -133,7 +134,7 @@ if __name__ == '__main__':
            '[bed][v1]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350[duck];'
            '[3:a]volume=0.55[fx];[v2][duck][fx]amix=inputs=3:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]',
            '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p',
-           '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-shortest', '-movflags', '+faststart', out]
+           '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-t', f'{DUR:.2f}', '-shortest', '-movflags', '+faststart', out]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = int(DUR * FPS)
     for i in range(n):
