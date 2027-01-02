@@ -31,7 +31,7 @@ random.seed(7)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 ATLAS = os.path.join(HERE, 'face_atlas.png')
-look.setup_render(sc, 360, 640, 4) if os.environ.get('QA') else look.setup_render(sc, 720, 1280, 6)
+look.setup_render(sc, 360, 640, 4) if os.environ.get('QA') else look.setup_render(sc, int(os.environ.get('RW', 540)), int(os.environ.get('RH', 960)), int(os.environ.get('RS', 4)))
 WORLD = look.world_sky(sc, True)
 SUN = look.sun(sc, True)
 
@@ -304,7 +304,8 @@ def L3(a, b, t): return Vector(a).lerp(Vector(b), t)
 PARK = Vector((0, 0, -800))
 
 def hide(objs, h=True):
-    for o in objs: o.hide_render = h
+    for o in objs:
+        if o.hide_render != h: o.hide_render = h
 def place(ch, pos, yaw=0, pose='stand', face='neutral', **over):
     hide(ch['objs'], False); ch['root'].location = Vector(pos); ch['root'].rotation_euler = (0, 0, math.radians(yaw))
     apply_pose(ch, pose, **over); show_face(ch, face)
@@ -313,7 +314,7 @@ def head_of(ch):
 def walk(t, speed=9, amp=.55):
     s = math.sin(t * speed); return dict(aL=s * amp, aR=-s * amp, lL=-s * amp, lR=s * amp, lift=abs(math.cos(t * speed)) * .06)
 def yaw_to(a, b): return math.degrees(math.atan2(b[0] - a[0], -(b[1] - a[1])))
-def shot(pos, look_at, lens=35, focus=None, fstop=2.4, fill=50, rim=0, t=0.0, drift=.03, shake=0.0):
+def shot(pos, look_at, lens=35, focus=None, fstop=2.4, fill=50, rim=0, t=0.0, drift=0.0, shake=0.0):
     p = Vector(pos); p.x += math.sin(t * .8) * drift + math.sin(t * 31) * shake; p.z += math.sin(t * .6) * drift * .7 + math.sin(t * 27) * shake
     cam.location = p; camT.location = Vector(look_at); cam.data.lens = lens
     f = Vector(focus) if focus is not None else Vector(look_at)
@@ -355,7 +356,9 @@ def night_room():
 
 ROOM_LIGHTS = [BR_CEIL, CR_CEIL, GR_CEIL, PZ_CEIL]
 def reset():
-    for ch in CHARS: hide(ch['objs']); ch['root'].location = PARK
+    for ch in CHARS:
+        hide(ch['objs'])
+        if ch['root'].location != PARK: ch['root'].location = PARK
     hide(stroller + dparts + hatp + GI_OBJS + ZZZ + truck)
     str_root.location = dog.location = hat_root.location = PARK
     GI.location = PARK; MOUTH.scale = (1, 1, 1)
@@ -366,7 +369,6 @@ def reset():
     SHADOWWALL.location.x = PZ.x - 20
     hide(FLAMES, False); CAKEL.data.energy = 300
     MSKIN.inputs['Emission Strength'].default_value = 0; GLOW.data.energy = 0; GLOW.location = PARK
-    for ch in CHARS: apply_pose(ch, 'stand')
     set_time(True)
 
 GX = -13.0                          # giant's x (beside the town hall, not behind its clock)
@@ -659,13 +661,42 @@ def state(t):
         shot((BR.x - 2.0, -2.0, 2.4), head_of(ME) + Vector((0, 0, -.4)), 34, head_of(ME), 2.2, 30 * on + 5, 30, t=t)
 
 # ---------------------------------------------------------------- render loop
+ALL_LIGHTS = [o for o in bpy.data.objects if o.type == 'LIGHT' and o.name != 'SUN']
+if os.environ.get('NOGLARE'): sc.render.use_compositing = False
 os.makedirs(OUT, exist_ok=True)
 times = ONLY if ONLY else [i / FPS_RENDER for i in range(int(DUR * FPS_RENDER) + 1)]
+import shutil
+def signature():
+    """everything that can change between frames; equal signature = identical image, so copy instead of render."""
+    bpy.context.view_layer.update()
+    sig = [round(sc.view_settings.exposure, 4), cam.data.lens, round(cam.data.dof.aperture_fstop, 3)]
+    for o in bpy.data.objects:
+        if o.type in ('MESH', 'LIGHT', 'CAMERA', 'FONT') and not o.hide_render:
+            sig.append((o.name, tuple(round(v, 4) for row in o.matrix_world for v in row)))
+            if o.type == 'LIGHT': sig.append(round(o.data.energy, 3))
+    for m in bpy.data.materials:
+        if m.node_tree:
+            n = m.node_tree.nodes
+            if 'FaceMap' in n: sig.append(tuple(n['FaceMap'].inputs['Location'].default_value))
+            b = n.get('Principled BSDF')
+            if b: sig.append(round(b.inputs['Emission Strength'].default_value, 3))
+    for n in WORLD.node_tree.nodes:
+        if n.type == 'VALUE': sig.append(round(n.outputs[0].default_value, 3))
+        if n.type == 'BACKGROUND': sig.append(round(n.inputs['Strength'].default_value, 3))
+    return hash(tuple(map(str, sig)))
+prev_sig, prev_path = None, None
 for i, t in enumerate(times):
     if not ONLY and i % NS != K: continue
     path = os.path.join(OUT, f't{t:07.3f}.png' if ONLY else f'f{i:05d}.png')
     if not ONLY and os.path.exists(path) and os.path.getsize(path) > 10000: continue
     t0 = time.time(); state(t)
+    for o in ALL_LIGHTS:
+        h = o.data.energy <= 0.001
+        if o.hide_render != h: o.hide_render = h
+    sg = signature() if not ONLY else None
+    if sg is not None and sg == prev_sig and prev_path and os.path.exists(prev_path):
+        shutil.copyfile(prev_path, path); print('COPY', i, flush=True); prev_path = path; continue
     sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+    prev_sig, prev_path = sg, path
     print('FRAME', i, round(time.time() - t0, 1), flush=True)
 print('DONE shard', K)

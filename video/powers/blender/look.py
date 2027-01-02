@@ -19,8 +19,8 @@ def setup_render(sc, w=720, h=1280, samples=8):
         if cand in looks:
             sc.view_settings.look = cand; break
     sc.view_settings.exposure = 0.0
-    for attr, val in (('use_gtao', True), ('gtao_distance', 1.5), ('use_shadows', True), ('shadow_ray_count', 2),
-                      ('shadow_step_count', 8), ('use_raytracing', False)):
+    for attr, val in (('use_gtao', True), ('gtao_distance', 1.5), ('use_shadows', True), ('shadow_ray_count', 1),
+                      ('shadow_step_count', 6), ('use_raytracing', False)):
         if hasattr(sc.eevee, attr):
             try: setattr(sc.eevee, attr, val)
             except Exception: pass

@@ -88,15 +88,35 @@ def draw_caption(frame, t):
             break
     return frame
 
+def find_cuts(frames_dir, n):
+    """source-frame indices where a new shot starts (big image change)."""
+    import numpy as np
+    cuts, prev = [0], None
+    for i in range(n):
+        p = os.path.join(frames_dir, f'f{i:05d}.png')
+        if not os.path.exists(p): continue
+        a = np.asarray(Image.open(p).convert('L').resize((48, 85)), dtype=np.float32)
+        if prev is not None and np.abs(a - prev).mean() > 22: cuts.append(i)
+        prev = a
+    return cuts + [n]
+
 def load_frame(frames_dir, t, last=[None, None]):
     idx = min(int(t * SRC_FPS + 1e-6), TOTAL_SRC - 1)
-    if last[0] == idx: return last[1].copy()
     p = os.path.join(frames_dir, f'f{idx:05d}.png')
     while not os.path.exists(p) and idx > 0:
         idx -= 1; p = os.path.join(frames_dir, f'f{idx:05d}.png')
-    im = Image.open(p).convert('RGBA').resize((W, H), Image.LANCZOS)
-    last[0], last[1] = idx, im
-    return im.copy()
+    if last[0] != idx:
+        last[0], last[1] = idx, Image.open(p).convert('RGB')
+    src = last[1]
+    # slow push-in over each shot (the renders hold still cameras)
+    k = max(c for c in CUTS if c <= idx); k2 = min(c for c in CUTS if c > idx)
+    f = (t * SRC_FPS - k) / max(1, k2 - k)
+    z = 1.0 + 0.05 * max(0.0, min(1.0, f))
+    cw, chh = src.width / z, src.height / z
+    x0, y0 = (src.width - cw) / 2, (src.height - chh) * 0.42
+    im = src.resize((W, H), Image.LANCZOS, box=(x0, y0, x0 + cw, y0 + chh))
+    im = im.filter(ImageFilter.UnsharpMask(radius=2, percent=70, threshold=2))
+    return im.convert('RGBA')
 
 if __name__ == '__main__':
     if sys.argv[1] == '--still':
@@ -104,6 +124,7 @@ if __name__ == '__main__':
         draw_caption(im, float(sys.argv[3])).convert('RGB').save(sys.argv[4]); sys.exit()
     frames_dir, out = sys.argv[1], sys.argv[2]
     TOTAL_SRC = int(D['duration'] * SRC_FPS) + 1
+    CUTS = find_cuts(frames_dir, TOTAL_SRC); print('shots:', len(CUTS) - 1)
     A = os.path.join(HERE, 'audio')
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
            '-i', f'{A}/narration.wav', '-i', f'{A}/bed.wav', '-i', f'{A}/sfx.wav',
