@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>My brother has been missing for 2 days</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
+  canvas { display: block; }
+  .abs { position: absolute; }
+  #vig { inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.85) 100%); pointer-events: none; }
+  #flash { inset: 0; background: #fff; opacity: 0; }
+  #black { inset: 0; background: #000; opacity: 0; }
+  #tag { top: 110px; left: 70px; font-size: 44px; color: #fff; font-weight: 900; letter-spacing: 2px;
+         background: rgba(0,0,0,.55); padding: 14px 26px; border-radius: 14px; }
+  #tag .dot { display: inline-block; width: 26px; height: 26px; border-radius: 50%; background: #ff2a2a; margin-right: 16px; vertical-align: 2px; }
+  #cap { left: 60px; right: 60px; top: 1130px; text-align: center; font-size: 92px; line-height: 1.12; font-weight: 900; color: #fff;
+         -webkit-text-stroke: 14px #000; paint-order: stroke fill; text-transform: uppercase; }
+  #cap.big { font-size: 170px; top: 1050px; }
+  #cap span { display: inline-block; margin: 0 .16em; opacity: 0; transform: scale(.6); }
+  #cap span.on { opacity: 1; transform: scale(1); }
+  #cap span.cur { color: #fff200; transform: scale(1.12); }
+  #cap span.em { color: #ff3b3b; }
+  #cap span.em.cur { color: #ff3b3b; }
+  /* message card */
+  #bubble { left: 110px; right: 110px; top: 360px; background: #fff; border-radius: 44px; padding: 36px 40px; box-shadow: 0 20px 60px rgba(0,0,0,.6); opacity: 0; font-family: Arial, sans-serif; }
+  #bubble .row { display: flex; align-items: center; gap: 24px; }
+  #bubble .av { width: 96px; height: 96px; border-radius: 50%; background: #1f8fff; color: #fff; font-size: 48px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+  #bubble .nm { font-size: 46px; font-weight: 900; color: #111; }
+  #bubble .tm { font-size: 32px; color: #888; }
+  #bubble .msg { margin-top: 26px; display: inline-block; background: #e9e9ee; color: #111; font-size: 56px; padding: 24px 36px; border-radius: 40px; font-weight: 700; }
+  /* player list */
+  #board { right: 80px; top: 330px; width: 560px; background: rgba(10,10,20,.82); border: 5px solid #444; border-radius: 22px; color: #fff; font-family: Arial, sans-serif; opacity: 0; }
+  #board .hd { padding: 22px 30px; font-size: 40px; font-weight: 900; border-bottom: 4px solid #444; display: flex; justify-content: space-between; }
+  #board .pl { padding: 26px 30px; font-size: 46px; font-weight: 700; display: flex; align-items: center; gap: 20px; }
+  #board .pl .g { width: 28px; height: 28px; border-radius: 50%; background: #2cff6a; box-shadow: 0 0 20px #2cff6a; }
+  /* keypad */
+  #keypad { left: 50%; top: 380px; transform: translateX(-50%); background: rgba(15,15,25,.92); border: 6px solid #666; border-radius: 30px; padding: 34px 44px; opacity: 0; text-align: center; color: #fff; font-family: Arial, sans-serif; }
+  #keypad .ttl { font-size: 40px; font-weight: 900; letter-spacing: 4px; margin-bottom: 24px; color: #bbb; }
+  #keypad .boxes { display: flex; gap: 22px; justify-content: center; }
+  #keypad .b { width: 130px; height: 160px; border-radius: 18px; background: #222; border: 5px solid #555; font-size: 110px; font-weight: 900; line-height: 160px; }
+  #keypad.ok .b { border-color: #2cff6a; color: #2cff6a; }
+  #keypad .st { margin-top: 20px; font-size: 44px; font-weight: 900; height: 50px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c" width="1080" height="1920"></canvas>
+  <div id="vig" class="abs"></div>
+  <div id="bubble" class="abs"><div class="row"><div class="av">L</div><div><div class="nm">lil bro</div><div class="tm">2 days ago</div></div></div>
+    <div class="msg">don't come looking for me.</div></div>
+  <div id="board" class="abs"><div class="hd"><span>PLAYERS</span><span>1 / 50</span></div><div class="pl"><div class="g"></div>lil_bro</div></div>
+  <div id="keypad" class="abs"><div class="ttl">ENTER CODE</div><div class="boxes"><div class="b"></div><div class="b"></div><div class="b"></div><div class="b"></div></div><div class="st"></div></div>
+  <div id="tag" class="abs"><span class="dot"></span><span id="tagtxt"></span></div>
+  <div id="cap" class="abs"></div>
+  <div id="black" class="abs"></div>
+  <div id="flash" class="abs"></div>
+</div>
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+
+const W = 1080, H = 1920, DURATION = 51;
+const S = { S1: 0, S2: 3.2, S3: 6.6, S4: 8.8, S5: 12.8, S6: 16.6, S7: 20.2, S8: 24.2, S9: 28, S10: 32.5, S11: 36, S12: 39.5, S13: 45, S14: 49, END: 51 };
+
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2('#120a24', .03);
+const camera = new THREE.PerspectiveCamera(58, W / H, .05, 500);
+
+// ---------- helpers ----------
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const rng = (() => { let s = 1234; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+
+function studTex(hex, line = .22) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = hex; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = `rgba(0,0,0,${line})`; g.lineWidth = 5; g.strokeRect(2, 2, 124, 124);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function block(w, h, d, color, x, y, z, opts = {}, parent = scene) {
+  const tex = studTex(color); tex.repeat.set(Math.max(1, w / 2), Math.max(1, d / 2));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: tex, roughness: .85, ...opts }));
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+}
+const plat = (w, d, color, x, y, z, h = 1, parent = scene) => block(w, h, d, color, x, y - h / 2, z, {}, parent);
+function textTex(lines, { w = 1024, h = 256, bg = '#000', fg = '#fff', font = 'bold 120px Arial Black', rainbow = false } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((ln, i) => {
+    g.font = ln.font || font; const y = h * (i + .5) / lines.length;
+    if (rainbow) { const cols = ['#ff3b3b', '#ff9b1f', '#ffe21f', '#2cff6a', '#1fb6ff', '#b44bff']; const chars = [...ln.text];
+      let tw = g.measureText(ln.text).width, x = w / 2 - tw / 2; g.textAlign = 'left';
+      chars.forEach((ch, k) => { g.lineWidth = 14; g.strokeStyle = '#000'; g.strokeText(ch, x, y); g.fillStyle = cols[k % cols.length]; g.fillText(ch, x, y); x += g.measureText(ch).width; });
+      g.textAlign = 'center';
+    } else { g.fillStyle = ln.color || fg; g.fillText(ln.text, w / 2, y); }
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ---------- lights ----------
+const hemi = new THREE.HemisphereLight('#5a6aaa', '#0a0a14', .7); scene.add(hemi);
+const moon = new THREE.DirectionalLight('#a8bcff', 1.4);
+moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
+Object.assign(moon.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 150 });
+scene.add(moon, moon.target);
+
+// ================= AREA D: the "deleted" map (void) =================
+const D = new THREE.Group(); scene.add(D);
+plat(8, 8, '#6a6e82', 0, 0, 20, 1, D);                  // arrival
+plat(3, 3, '#7a4f9e', 3, 0, 13, 1, D);
+plat(3, 3, '#4f7a9e', -2, .6, 7.5, 1, D);
+plat(5, 5, '#6a6e82', 0, 0, 0, 1, D);                   // cap platform
+plat(3, 29.5, '#5a5d6e', 0, 0, -17.25, 1, D);           // bridge
+// broken debris floating in the void
+for (let i = 0; i < 40; i++) {
+  const s = .6 + rng() * 2.2; const side = rng() < .5 ? -1 : 1;
+  const b = block(s, s, s, ['#3d3f4a', '#4a2f5e', '#2f4a5e', '#5a1e1e'][i % 4], side * (6 + rng() * 22), -6 + rng() * 16, 30 - rng() * 80, {}, D);
+  b.rotation.set(rng() * 3, rng() * 3, rng() * 3); b.userData.spin = rng() - .5;
+}
+// "MAP DELETED" sign
+const signTex = textTex([{ text: 'MAP DELETED', color: '#ff2a2a', font: 'bold 150px Arial Black' }, { text: 'last played: 3 years ago', color: '#aaaaaa', font: 'bold 70px Arial' }], { w: 1024, h: 340, bg: '#0a0a0a' });
+const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 3), new THREE.MeshBasicMaterial({ map: signTex, transparent: true }));
+sign.position.set(-2.6, 5.6, 13.5); sign.rotation.y = .42; D.add(sign);
+block(.3, 4.2, .3, '#222', -6.3, 2.1, 11.5, {}, D); block(.3, 4.2, .3, '#222', 1.1, 2.1, 15.5, {}, D);
+// footprints
+const prints = [];
+for (let i = 0; i < 18; i++) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(.38, .62), new THREE.MeshBasicMaterial({ color: '#35f0ff', transparent: true, opacity: 0 }));
+  m.rotation.x = -Math.PI / 2; m.position.set(i % 2 ? .35 : -.35, .02, -1.2 - i * 1.6); D.add(m); prints.push(m);
+}
+// the house that "wasn't there before"
+const house = new THREE.Group(); house.position.set(0, 0, -36); D.add(house);
+block(10, 8, 8, '#4b3426', 0, 4, 0, {}, house);
+block(11, 1, 9, '#2a1d16', 0, 8.5, 0, {}, house);
+const inside = new THREE.Mesh(new THREE.BoxGeometry(2.3, 3.9, 2), new THREE.MeshBasicMaterial({ color: '#000' })); inside.position.set(0, 1.95, 4.05); house.add(inside);
+const doorPivot = new THREE.Group(); doorPivot.position.set(-1.2, 0, 4.06); house.add(doorPivot);
+const door = block(2.4, 4, .2, '#7a2a1e', 1.2, 2, 0, {}, doorPivot);
+block(.2, .2, .3, '#ffd24a', 2.1, 2, .15, { metalness: .8, roughness: .3 }, doorPivot);
+const keypad = block(.6, .9, .15, '#222', 1.95, 2.2, 4.1, {}, house);
+const keyLed = new THREE.Mesh(new THREE.BoxGeometry(.18, .12, .05), new THREE.MeshBasicMaterial({ color: '#ff2a2a' })); keyLed.position.set(1.95, 2.55, 4.2); house.add(keyLed);
+const doorLight = new THREE.PointLight('#ff3030', 0, 14, 1.6); doorLight.position.set(0, 5, 6); house.add(doorLight);
+
+// ================= AREA SP: spawn at night (x = -200) =================
+const SP = new THREE.Group(); SP.position.set(-200, 0, 0); scene.add(SP);
+plat(80, 80, '#1f3a24', 0, 0, 0, 1, SP);
+plat(8, 8, '#555a66', 0, .2, 0, .2, SP);
+for (const [x, z] of [[-9, -6], [10, -10], [-14, 8], [13, 6], [-4, -18], [6, -22]]) {
+  block(1, 4, 1, '#4b3426', x, 2, z, {}, SP); block(4, 4, 4, '#1d4d22', x, 5.5, z, {}, SP);
+}
+block(.4, 6, .4, '#333', 4.5, 3, -2, {}, SP); block(1.2, .5, 1.2, '#222', 4.5, 6.2, -2, {}, SP);
+const lampBulb = new THREE.Mesh(new THREE.BoxGeometry(.8, .3, .8), new THREE.MeshBasicMaterial({ color: '#ffd9a0' })); lampBulb.position.set(4.5, 5.85, -2); SP.add(lampBulb);
+const lamp = new THREE.PointLight('#ffc98a', 60, 30, 1.6); lamp.position.set(4.5, 5.5, -2); lamp.castShadow = true; SP.add(lamp);
+
+// ================= AREA R: party room (x = 200) =================
+const R = new THREE.Group(); R.position.set(200, 0, 0); scene.add(R);
+const floorTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#2b2b3a'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 8); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshStandardMaterial({ map: floorTex, roughness: .6 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; R.add(floor);
+const room = new THREE.Mesh(new THREE.BoxGeometry(24, 11, 24), new THREE.MeshStandardMaterial({ color: '#6b3fd1', side: THREE.BackSide, roughness: .9 }));
+room.position.y = 5.5; room.receiveShadow = true; R.add(room);
+const banner = new THREE.Mesh(new THREE.PlaneGeometry(17, 3.4), new THREE.MeshBasicMaterial({ map: textTex([{ text: 'HAPPY BIRTHDAY!' }], { w: 1400, h: 280, bg: '#1a0f3a', font: 'bold 190px Arial Black', rainbow: true }) }));
+banner.position.set(0, 7.2, -11.9); R.add(banner);
+block(6, 1.6, 3, '#ffffff', 0, .8, -6, {}, R);                                   // table
+const cake = new THREE.Group(); cake.position.set(0, 1.6, -6); R.add(cake);
+block(2.2, .8, 2.2, '#ff8fc7', 0, .4, 0, {}, cake); block(1.5, .6, 1.5, '#fff2b0', 0, 1.1, 0, {}, cake);
+const flames = [];
+for (const x of [-.45, 0, .45]) { block(.12, .5, .12, '#ffffff', x, 1.65, 0, {}, cake);
+  const f = new THREE.Mesh(new THREE.BoxGeometry(.14, .22, .14), new THREE.MeshBasicMaterial({ color: '#ffb020' })); f.position.set(x, 2.0, 0); cake.add(f); flames.push(f); }
+const balloons = [];
+const bCols = ['#ff3b3b', '#ffe21f', '#1fb6ff', '#2cff6a', '#ff5ce1', '#ff9b1f'];
+for (let i = 0; i < 22; i++) {
+  const b = new THREE.Mesh(new THREE.SphereGeometry(.7, 20, 16), new THREE.MeshStandardMaterial({ color: bCols[i % 6], roughness: .3 }));
+  const ang = Math.PI * (.9 + 1.2 * i / 21); b.position.set(Math.cos(ang) * (8 + rng() * 2.5), 4 + rng() * 4, Math.sin(ang) * (8 + rng() * 2.5) - 2);
+  b.scale.y = 1.2; b.userData.base = b.position.clone(); b.userData.ph = rng() * 6; b.castShadow = true; R.add(b); balloons.push(b);
+}
+const bulbs = [];
+for (let i = 0; i < 48; i++) {
+  const side = Math.floor(i / 12), k = (i % 12) / 11;
+  const p = [V(-11.8, 9.6 - Math.sin(k * Math.PI) * .8, lerp(-11.5, 11.5, k)), V(11.8, 9.6 - Math.sin(k * Math.PI) * .8, lerp(-11.5, 11.5, k)),
+             V(lerp(-11.5, 11.5, k), 9.6 - Math.sin(k * Math.PI) * .8, -11.8), V(lerp(-11.5, 11.5, k), 10.4, 11.8)][side];
+  const m = new THREE.Mesh(new THREE.SphereGeometry(.18, 10, 8), new THREE.MeshBasicMaterial({ color: bCols[i % 6] })); m.position.copy(p); R.add(m); bulbs.push(m);
+}
+const partyLights = [['#ff5ce1', -6, 8, -4], ['#1fb6ff', 6, 8, -4], ['#ffe21f', 0, 8, 6], ['#ffffff', 0, 9, 0]].map(([c, x, y, z]) => {
+  const l = new THREE.PointLight(c, 0, 40, 1.2); l.position.set(x, y, z); R.add(l); return l; });
+partyLights[3].castShadow = true;
+const darkLight = new THREE.PointLight('#3a5aff', 0, 30, 1.5); darkLight.position.set(0, 3, 12); R.add(darkLight);
+// confetti
+const confetti = [];
+const cGeo = new THREE.PlaneGeometry(.18, .28);
+for (let i = 0; i < 260; i++) {
+  const m = new THREE.Mesh(cGeo, new THREE.MeshBasicMaterial({ color: bCols[i % 6], side: THREE.DoubleSide }));
+  m.userData = { x: (rng() - .5) * 18, z: -9 + rng() * 12, y0: 6 + rng() * 10, v: 1.2 + rng() * 1.5, ph: rng() * 6, r: rng() * 6 };
+  m.visible = false; R.add(m); confetti.push(m);
+}
+
+// ================= characters =================
+function faceTex(skin, kind = 'smile') {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = skin; g.fillRect(0, 0, 128, 128); g.fillStyle = '#111';
+  if (kind === 'wink') { g.fillRect(34, 52, 18, 6); } else g.fillRect(36, 42, 14, 22);
+  g.fillRect(78, 42, 14, 22);
+  g.lineWidth = 7; g.strokeStyle = '#111'; g.beginPath();
+  if (kind === 'scared') { g.arc(64, 90, 12, 0, Math.PI * 2); g.stroke(); }
+  else { g.arc(64, 72, 24, .2 * Math.PI, .8 * Math.PI); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function makeCap(color = '#1f8fff') {
+  const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color });
+  const a = new THREE.Mesh(new THREE.BoxGeometry(1.08, .34, 1.08), m); a.castShadow = true; g.add(a);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(1.08, .12, .55), m); b.position.set(0, -.11, .78); b.castShadow = true; g.add(b);
+  return g;
+}
+function makeChar({ skin = '#ffd34d', shirt, pants, scale = .62, black = false, hair = null, cap = null }) {
+  const mk = c => black ? new THREE.MeshBasicMaterial({ color: '#050507' }) : new THREE.MeshStandardMaterial({ color: c });
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const sk = mk(skin);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, .8), mk(shirt)); torso.position.y = 2.4; body.add(torso);
+  const faces = {};
+  let headMats;
+  if (black) headMats = sk;
+  else { ['smile', 'scared', 'wink'].forEach(k => faces[k] = new THREE.MeshStandardMaterial({ map: faceTex(skin, k) })); headMats = [sk, sk, sk, sk, faces.smile, sk]; }
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), headMats); head.position.y = 3.75; body.add(head);
+  if (hair) { const h = new THREE.Mesh(new THREE.BoxGeometry(1.08, .35, 1.08), mk(hair)); h.position.y = .42; head.add(h);
+    const h2 = new THREE.Mesh(new THREE.BoxGeometry(1.08, .7, .2), mk(hair)); h2.position.set(0, .1, -.5); head.add(h2); }
+  if (cap) { const c = makeCap(cap); c.position.y = .62; head.add(c); }
+  if (black) { for (const x of [-.22, .22]) { const e = new THREE.Mesh(new THREE.BoxGeometry(.14, .1, .02), new THREE.MeshBasicMaterial({ color: '#ffffff' })); e.position.set(x, .05, .51); head.add(e); } }
+  const limb = (mat, x, y) => { const p = new THREE.Group(); p.position.set(x, y, 0);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(.78, 1.6, .78), mat); m.position.y = -.8; p.add(m); body.add(p); return p; };
+  const armL = limb(sk, -1.2, 3.15), armR = limb(sk, 1.2, 3.15), legL = limb(mk(pants), -.4, 1.6), legR = limb(mk(pants), .4, 1.6);
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.scale.setScalar(scale); scene.add(root);
+  return { root, body, head, armL, armR, legL, legR, faces, headMats,
+    setFace(k) { if (!black && faces[k]) { headMats[4] = faces[k]; head.material = headMats; } } };
+}
+const me = makeChar({ shirt: '#2fbf5a', pants: '#2a2a35', hair: '#1a1410' });
+const bro = makeChar({ shirt: '#e8342c', pants: '#2b3a67', scale: .5 });
+const ghost = makeChar({ shirt: '#000', pants: '#000', scale: .5, black: true });
+const partyHat = new THREE.Mesh(new THREE.ConeGeometry(.35, .9, 16), new THREE.MeshStandardMaterial({ color: '#ff5ce1' })); partyHat.position.y = .95; bro.head.add(partyHat);
+const groundCap = makeCap(); groundCap.scale.setScalar(.5); D.add(groundCap); groundCap.position.set(.55, .1, -.2); groundCap.rotation.set(0, .7, .25);
+const heldCap = makeCap(); heldCap.position.set(0, -1.75, .3); heldCap.rotation.x = -.4; me.armR.add(heldCap);
+
+const POSE = {
+  idle: t => ({ aL: Math.sin(t * 2) * .05, aR: -Math.sin(t * 2) * .05, aLz: -.05, aRz: .05 }),
+  walk: t => { const w = Math.sin(t * 9); return { aL: w * .6, aR: -w * .6, lL: -w * .6, lR: w * .6, by: Math.abs(Math.cos(t * 9)) * .08 }; },
+  run: t => { const w = Math.sin(t * 16); return { aL: w * 1.1, aR: -w * 1.1, lL: -w, lR: w, by: Math.abs(Math.cos(t * 16)) * .25, bx: -.15 }; },
+  jump: u => ({ aL: -2.6 + u * .6, aR: -2.6 + u * .6, aLz: -.3, aRz: .3, lL: -.6, lR: .4 }),
+  phone: () => ({ aR: -1.35, aRz: .45, aL: .05, hx: .4 }),
+  bend: k => ({ bx: .5 * k, aR: -1.0 * k, aL: -.2 * k }),
+  hold: () => ({ aR: -1.15, aRz: .15, hx: .3 }),
+  scared: t => ({ aL: -.5, aLz: -.35, aR: -1.15, aRz: .15, hy: .8 + Math.sin(t * 30) * .04, by: Math.sin(t * 45) * .02 }),
+  type: t => ({ aR: -1.5 + Math.abs(Math.sin(t * 12)) * .18, aRz: -.15, aL: .05 }),
+  cheer: t => ({ aL: -2.8, aR: -2.8, aLz: -.5, aRz: .5, by: Math.abs(Math.sin(t * 7)) * .6, lL: -.3, lR: .3 }),
+  dance: t => { const w = Math.sin(t * 8); return { aL: -2.4 + w * .6, aR: -2.4 - w * .6, aLz: -.4, aRz: .4, by: Math.abs(w) * .3, bz: w * .15, lL: w * .3, lR: -w * .3 }; },
+  wink: t => ({ aR: -2.6, aRz: .6 + Math.sin(t * 10) * .2, hz: .18 }),
+};
+function place(ch, pos, yaw, pose) {
+  const o = pose || {};
+  ch.root.visible = true; ch.root.position.copy(pos); ch.root.rotation.set(0, yaw, 0);
+  ch.armL.rotation.set(o.aL || 0, 0, o.aLz || 0); ch.armR.rotation.set(o.aR || 0, 0, o.aRz || 0);
+  ch.legL.rotation.set(o.lL || 0, 0, 0); ch.legR.rotation.set(o.lR || 0, 0, 0);
+  ch.body.position.set(0, o.by || 0, 0); ch.body.rotation.set(o.bx || 0, 0, o.bz || 0);
+  ch.head.rotation.set(o.hx || 0, o.hy || 0, o.hz || 0);
+}
+const hop = (a, b, u, h) => { const p = a.clone().lerp(b, u); p.y += 4 * h * u * (1 - u); return p; };
+
+// ================= overlays =================
+const $ = id => document.getElementById(id);
+const capEl = $('cap'), bubble = $('bubble'), board = $('board'), kp = $('keypad'), tagtxt = $('tagtxt');
+const flashEl = $('flash'), blackEl = $('black'), vig = $('vig');
+const CAPS = [
+  [0.1, 3.15, 'My little brother has been *missing* for *2 days.*'],
+  [3.3, 5.0, 'His last message said...'],
+  [6.7, 8.7, 'So obviously... I went looking.'],
+  [8.9, 12.7, 'His last location was a map that got *DELETED* 3 years ago.'],
+  [12.9, 16.5, 'Nobody plays here anymore. But one name was still *online...*'],
+  [16.7, 20.1, 'Then I found *his hat.* The one he wears every day.'],
+  [20.3, 22.35, 'Then I heard *footsteps* behind me...'],
+  [22.95, 24.1, '...nobody was there.'],
+  [24.3, 27.9, '*Footprints.* Leading to a door that *wasn\'t there* before.'],
+  [28.1, 30.3, 'It needed a code. He only uses one code...'],
+  [30.5, 32.4, '*MY* birthday.'],
+  [32.6, 35.9, 'The door opened. It was *pitch black* inside.'],
+  [36.1, 39.3, 'Then I heard someone *breathing...* right next to me.'],
+  [39.55, 41.2, '*SURPRISE!!*', 'big'],
+  [41.3, 44.9, 'He spent *2 days* building me a *birthday party.*'],
+  [45.1, 48.9, 'The message. The deleted map. The footprints. All *him.*'],
+  [49.05, 51.2, 'And that\'s *exactly* why...'],
+];
+const capData = CAPS.map(([a, b, txt, cls]) => ({ a, b, cls, words: txt.split(' ').map(w => ({ em: /\*/.test(w), w: w.replace(/\*/g, '') })) }));
+let curCap = null;
+function updateCaption(t) {
+  const c = capData.find(c => t >= c.a && t < c.b) || null;
+  if (c !== curCap) {
+    capEl.className = 'abs' + (c && c.cls ? ' ' + c.cls : '');
+    capEl.innerHTML = c ? c.words.map(w => `<span class="${w.em ? 'em' : ''}">${w.w}</span>`).join(' ') : '';
+    curCap = c;
+  }
+  if (!c) return;
+  const n = c.words.length, per = Math.min(.26, (c.b - c.a - .5) / n);
+  const spans = capEl.children;
+  for (let i = 0; i < n; i++) {
+    const ts = c.a + i * per; const on = t >= ts; const cur = on && (i === n - 1 ? t < ts + per * 1.5 : t < c.a + (i + 1) * per);
+    spans[i].className = (c.words[i].em ? 'em ' : '') + (on ? 'on ' : '') + (cur ? 'cur' : '');
+  }
+}
+function updateOverlays(t) {
+  updateCaption(t);
+  // time stamp: creeps toward midnight
+  if (t < S.S12) { const m = Math.min(59, 51 + Math.floor(8.99 * t / S.S12)); tagtxt.textContent = `DAY 2 · 11:${m} PM`; }
+  else tagtxt.textContent = 'DAY 3 · 12:00 AM';
+  // message card
+  const bo = t > 4.2 && t < 6.6 ? smooth(4.2, 4.4, t) : 0;
+  bubble.style.opacity = bo; bubble.style.transform = `scale(${.85 + .15 * smooth(4.2, 4.4, t)}) rotate(${-2 + Math.sin(t * 2) * .5}deg)`;
+  // player list
+  board.style.opacity = t > 14.6 && t < 16.6 ? smooth(14.6, 14.8, t) : 0;
+  // keypad
+  const KP = [29.2, 29.6, 30.0, 30.4], code = ['0', '9', '1', '4'];
+  kp.style.opacity = t > 28.6 && t < 32.5 ? smooth(28.6, 28.8, t) : 0;
+  [...kp.querySelectorAll('.b')].forEach((b, i) => b.textContent = t >= KP[i] ? code[i] : '');
+  const ok = t >= 31.3; kp.classList.toggle('ok', ok);
+  kp.querySelector('.st').textContent = ok ? 'ACCESS GRANTED' : ''; kp.querySelector('.st').style.color = '#2cff6a';
+  // flashes / fades
+  let f = 0;
+  if (t > 8.3 && t < 9.2) f = t < 8.8 ? smooth(8.3, 8.8, t) : 1 - smooth(8.8, 9.2, t);     // teleport
+  if (t >= S.S12 && t < S.S12 + .5) f = 1 - smooth(S.S12, S.S12 + .5, t);                    // lights on
+  if (t > 22.35 && t < 22.5) f = .35;                                                         // jump-scare blink
+  flashEl.style.opacity = f;
+  let b = 0;
+  if (t > 35.2 && t < 36.3) b = t < 36 ? smooth(35.2, 36, t) : 1 - smooth(36, 36.3, t);
+  if (t > 39.1 && t < S.S12) b = 1;
+  blackEl.style.opacity = b;
+  vig.style.opacity = t >= S.S12 ? .35 : 1;
+}
+
+// ================= shots =================
+let shake = 0;
+function setCam(pos, look, fov = 58) {
+  const sx = Math.sin(T * 1.3) * .03 + Math.sin(T * 61) * shake, sy = Math.cos(T * 1.1) * .03 + Math.sin(T * 47 + 1) * shake;
+  camera.position.set(pos.x + sx, pos.y + sy, pos.z); camera.lookAt(look); camera.fov = fov; camera.updateProjectionMatrix();
+}
+function env({ fog = '#1a1036', dens = .016, bg = '#0b0818', moonI = 2.6, hemiI = 1.5, target = V(0, 0, 0) }) {
+  renderer.toneMappingExposure = moonI > 0 ? 1.7 : 1.0;
+  scene.fog.color.set(fog); scene.fog.density = dens; scene.background = new THREE.Color(bg);
+  moon.intensity = moonI; hemi.intensity = hemiI;
+  moon.position.copy(target).add(V(12, 30, 14)); moon.target.position.copy(target);
+}
+let T = 0;
+function shot(t) {
+  T = t; shake = 0;
+  me.root.visible = bro.root.visible = ghost.root.visible = false;
+  heldCap.visible = false; groundCap.visible = true;
+  partyLights.forEach(l => l.intensity = 0); darkLight.intensity = 0; doorLight.intensity = 0;
+  me.setFace('smile'); bro.setFace('smile');
+  house.visible = t >= 24.5; house.position.y = lerp(-12, 0, smooth(24.5, 26.0, t));
+  prints.forEach((p, i) => p.material.opacity = t >= 24.4 + i * .1 && t < S.S10 + 4 ? .85 : 0);
+  doorPivot.rotation.y = -1.7 * smooth(32.6, 33.5, t);
+  keyLed.material.color.set(t >= 31.3 ? '#2cff6a' : '#ff2a2a');
+  sign.material.opacity = (Math.sin(t * 23) > -.2 || Math.sin(t * 7) > .6) ? 1 : .15;
+  D.children.forEach(o => { if (o.userData.spin) o.rotation.y += 0; });
+  confetti.forEach(m => m.visible = false);
+
+  if (t < S.S2) {                       // S1 cold open: the hat in the void (flash-forward)
+    env({ target: V(0, 0, 0), dens: .03 });
+    const u = smooth(0, S.S2, t);
+    setCam(V(lerp(2.0, 1.3, u), lerp(1.6, 1.0, u), lerp(2.6, 1.6, u)), V(.55, .15, -.2), 50);
+  } else if (t < S.S3) {                // S2 reading the message at spawn
+    env({ fog: '#101a34', dens: .03, bg: '#080d1c', target: V(-200, 0, 0), moonI: 1.8, hemiI: 1.2 });
+    lamp.intensity = 60 * (Math.sin(t * 37) > -.85 ? 1 : .2);
+    place(me, V(-200, 0, 0), 0, POSE.phone(t));
+    const u = smooth(S.S2, S.S3, t);
+    setCam(V(-200 + lerp(1.2, .6, u), lerp(2.3, 2.2, u), lerp(5.2, 4.0, u)), V(-200, 1.9, 0), 52);
+  } else if (t < S.S4) {                // S3 "so obviously I went looking" -> runs off
+    env({ fog: '#101a34', dens: .03, bg: '#080d1c', target: V(-200, 0, 0), moonI: 1.8, hemiI: 1.2 });
+    const k = t - S.S3;
+    if (k < .5) place(me, V(-200, 0, 0), 0, { aL: -.2, aR: -.2, hx: -.1 });
+    else { const rt = k - .5; place(me, V(-200, 0, -rt * 7), Math.PI * smooth(0, .2, rt), POSE.run(t)); }
+    setCam(V(-200 + .8, 2.4, 5.5), V(-200, 1.6, -2), 55);
+  } else if (t < S.S5) {                // S4 arrives in the deleted map
+    env({ target: V(0, 0, 14) });
+    shake = .25 * (1 - smooth(S.S4, S.S4 + 1.2, t));
+    const k = t - S.S4;
+    place(me, V(0, 0, 20), Math.PI + Math.sin(k * 1.5) * .9, k < .6 ? POSE.jump(.9) : POSE.idle(t));
+    const u = smooth(S.S4, S.S5, t);
+    setCam(V(lerp(9, 7, u), lerp(6, 5.2, u), lerp(31, 29, u)), V(-2.2, 2.6, 15), 60);
+  } else if (t < S.S6) {                // S5 empty map pan + player list
+    env({ target: V(0, 0, 0) });
+    const u = smooth(S.S5, S.S6, t);
+    setCam(V(lerp(-14, 12, u), 9, lerp(12, 4, u)), V(lerp(-2, 2, u), 0, -8), 56);
+  } else if (t < S.S7) {                // S6 finds the hat
+    env({ target: V(0, 0, 2) });
+    const a = V(-2, .6, 7.5), b = V(-.3, 0, 2.3), c = V(.25, 0, .9);
+    let pos, yaw = Math.PI, pose;
+    if (t < 16.75) { pos = a; pose = POSE.idle(t); }
+    else if (t < 17.35) { const u = (t - 16.75) / .6; pos = hop(a, b, u, 1.6); pose = POSE.jump(u); yaw = Math.atan2(b.x - a.x, b.z - a.z); }
+    else if (t < 18.3) { pos = b.clone().lerp(c, smooth(17.45, 18.3, t)); pose = t < 17.45 ? {} : POSE.walk(t); }
+    else if (t < 19.4) { pos = c; pose = POSE.bend(smooth(18.3, 18.8, t) * (1 - smooth(19.0, 19.4, t))); }
+    else { pos = c; pose = POSE.hold(); }
+    if (t >= 19.05) { groundCap.visible = false; heldCap.visible = true; }
+    place(me, pos, yaw, pose);
+    setCam(V(5.2, 4.2, 10.5), V(-.6, 1.0, 3.2), 50);
+  } else if (t < S.S8) {                // S7 footsteps -> look back -> silhouette
+    env({ target: V(0, 0, 2) });
+    groundCap.visible = false; heldCap.visible = true;
+    const c = V(.25, 0, .9);
+    if (t < 22.35) {
+      place(me, c, 0, POSE.hold()); me.head.rotation.y = t > 21.6 ? .5 * smooth(21.6, 22.0, t) : 0;
+      const u = smooth(S.S7, 22.35, t);
+      setCam(V(lerp(2.0, 1.4, u), 2.5, lerp(8.8, 7.2, u)), V(.25, 1.5, .9), 42);
+    } else if (t < 22.95) {             // POV looking back: someone is there
+      place(me, c, 0, POSE.hold());
+      me.root.visible = false;
+      if (t < 22.8) place(ghost, V(1.8, 0, 17), Math.PI, POSE.idle(t));
+      shake = .06;
+      setCam(V(.25, 1.7, .3), V(1.2, 1.2, 17), 40 - 6 * smooth(22.35, 22.9, t));
+    } else {
+      place(me, c, 0, POSE.scared(t)); me.setFace('scared');
+      setCam(V(.9, 2.2, 6.0), V(.25, 1.7, .9), 42);
+    }
+  } else if (t < S.S9) {                // S8 footprints + house rises
+    env({ target: V(0, 0, -14) });
+    doorLight.intensity = 30 * smooth(25.2, 26.2, t);
+    shake = t > 24.5 && t < 26.1 ? .12 : 0;
+    heldCap.visible = true; groundCap.visible = false;
+    const start = V(.25, 0, .9), end = V(0, 0, -7);
+    const w = smooth(26.0, 28, t);
+    place(me, start.clone().lerp(end, w), Math.PI, t > 26 ? POSE.walk(t) : POSE.hold());
+    const u = smooth(S.S8, S.S9, t);
+    setCam(V(lerp(2.8, 1.8, u), lerp(5.8, 4.6, u), lerp(7, 3, u)), V(0, 2, -26), 55);
+  } else if (t < S.S10) {               // S9 keypad
+    env({ target: V(0, 0, -30) }); doorLight.intensity = 40;
+    place(me, V(.9, 0, -29.6), Math.PI, t > 29.0 && t < 30.8 ? POSE.type(t) : POSE.idle(t));
+    const u = smooth(S.S9, S.S10, t);
+    setCam(V(lerp(3.6, 3.0, u), 2.5, lerp(-24.5, -25.6, u)), V(.6, 1.9, -31.8), 50);
+  } else if (t < S.S11) {               // S10 door opens, walks into black
+    env({ target: V(0, 0, -30), moonI: 1.0 }); doorLight.intensity = 30 * (Math.sin(t * 29) > -.6 ? 1 : .1);
+    const w = smooth(33.6, 35.6, t);
+    place(me, V(lerp(.9, 0, w), 0, lerp(-29.6, -33.8, w)), Math.PI, t > 33.6 ? POSE.walk(t) : POSE.idle(t));
+    const u = smooth(S.S10, S.S11, t);
+    setCam(V(1.2, 2.6, lerp(-24.2, -26.5, u)), V(0, 2, -33), 52);
+  } else if (t < S.S12) {               // S11 darkness inside
+    env({ fog: '#000', dens: .06, bg: '#000', moonI: 0, hemiI: .03, target: V(200, 0, 0) });
+    darkLight.intensity = 6 + Math.sin(t * 9) * 2;
+    const u = smooth(S.S11, S.S12, t);
+    setCam(V(200 + Math.sin(t * .9) * .2, 2.0, lerp(9, 5.5, u)), V(200 + Math.sin(t * .7) * .6, 1.8, -5), 56);
+    if (t > 38.1 && t < 38.35) place(bro, V(201.4, 0, 3.6), -.6, POSE.idle(t));   // a glimpse...
+  } else {                               // S12-S14 party
+    env({ fog: '#2a1050', dens: .004, bg: '#000', moonI: 0, hemiI: .9, target: V(200, 0, 0) });
+    partyLights.forEach((l, i) => l.intensity = [90, 90, 70, 60][i] * (1 + .15 * Math.sin(t * 6 + i * 2)));
+    bulbs.forEach((b, i) => b.visible = Math.sin(t * 6 + i) > -.3);
+    confetti.forEach(m => { const d = m.userData; const k = t - S.S12; m.visible = true;
+      m.position.set(d.x + Math.sin(k * 2 + d.ph) * .5, d.y0 - ((k * d.v) % (d.y0 + 1)), d.z); m.rotation.set(k * 3 + d.r, k * 2, d.r); });
+    balloons.forEach(b => { b.position.y = b.userData.base.y + Math.sin(t * 1.5 + b.userData.ph) * .25; });
+    flames.forEach((f, i) => f.scale.y = 1 + .3 * Math.sin(t * 20 + i));
+    if (t < S.S13) {
+      heldCap.visible = true;
+      if (t < 41.3) {                    // SURPRISE right in your face
+        const k = t - S.S12;
+        place(bro, V(200, lerp(0, 0, 0), lerp(1.0, 2.2, smooth(0, .3, k))), 0, POSE.cheer(t));
+        shake = .15 * (1 - smooth(S.S12, S.S12 + .8, t));
+        setCam(V(200, 1.7, 6.8), V(200, 1.5, 1.5), 55);
+      } else {                           // reveal the whole party
+        place(bro, V(200.4, 0, 1.2), 0, POSE.cheer(t * .8));
+        place(me, V(197.9, 0, 4.2), Math.PI - .5, POSE.hold());
+        const u = smooth(41.3, S.S13, t);
+        setCam(V(lerp(197, 203, u), lerp(3.2, 4.2, u), lerp(11, 12.5, u)), V(200, 2.8, -4), 58);
+      }
+    } else if (t < S.S14) {              // dancing together
+      place(me, V(198.6, 0, -.8), 0, POSE.dance(t));
+      place(bro, V(201.2, 0, -.8), 0, POSE.dance(t + .3));
+      const a = Math.sin((t - S.S13) * .5) * .5;
+      setCam(V(200 + Math.sin(a) * 9, 3.4, -.8 + Math.cos(a) * 9), V(200, 2.6, -1.5), 55);
+    } else {                             // wink... "and that's exactly why"
+      place(bro, V(200.3, 0, -1), 0, POSE.wink(t)); bro.setFace('wink');
+      place(me, V(198.2, 0, -.6), .3, POSE.idle(t));
+      const u = smooth(S.S14, S.END, t);
+      setCam(V(200.3, 1.85, lerp(2.6, 1.6, u)), V(200.3, 1.85, -1), 46);
+    }
+  }
+}
+
+function renderAt(t) {
+  t = clamp(t, 0, DURATION - 1e-4);
+  shot(t);
+  updateOverlays(t);
+  renderer.render(scene, camera);
+}
+window.renderAt = renderAt;
+window.DURATION = DURATION;
+window.EVENTS = { S };
+window.ready = true;
+if (!navigator.webdriver) { const t0 = performance.now(); (function loop() { renderAt(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); })(); }
+</script>
+</body>
+</html>
