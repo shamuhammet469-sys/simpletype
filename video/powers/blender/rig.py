@@ -130,6 +130,16 @@ def make_character(name, atlas_path, skin='#f5c99b', shirt='#e8542c', pants='#2b
     if hood:
         Hd = _mat(name + '_hood', hex2rgb(hood))
         _box(name + '_hood', (1.55, .55, 1.4), (0, .55, .6), Hd, head, .2)
+    if accessory == 'chef':
+        W = _mat(name + '_chef', (0.9, 0.9, 0.9), 0.8)
+        _box(name + '_chefband', (1.32, 1.28, .35), (0, 0, 1.25), W, head, .1)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=.85, location=(0, 0, 1.85)); c = bpy.context.object
+        c.scale = (1, 1, .7); c.parent = head; c.data.materials.append(W); c.name = name + '_chefpuff'
+        for pp in c.data.polygons: pp.use_smooth = True
+    if accessory == 'tie':
+        _box(name + '_tie', (.32, .08, 1.3), (0, -.52, -1.0), _mat(name + '_tiem', (0.5, 0.02, 0.02), .4), head, .05)
+    if accessory == 'bun':
+        _box(name + '_bun', (.7, .7, .6), (0, .35, 1.45), bpy.data.materials.get(name + '_hair') or _mat(name + '_bunm', (0.8, 0.8, 0.8)), head, .3)
     if accessory == 'glasses':
         G = _mat(name + '_glass', (0.02, 0.02, 0.02), 0.3)
         _box(name + '_glasses', (1.2, .08, .32), (0, -.66, .72), G, head, .04)
@@ -220,3 +230,22 @@ def key_walk(ch, f0, f1, start, end, run=False):
     for f in range(f0, f1 + 1, step):
         key_pose(ch, f, aL=s * amp, aR=-s * amp, lL=-s * amp, lR=s * amp, bx=.15 if run else 0)
         s = -s
+
+
+def apply_pose(ch, pose='stand', **over):
+    """Set a pose directly (no keyframes) - used by the per-frame renderer."""
+    p = dict(aL=0, aR=0, aLy=0, aRy=0, lL=0, lR=0, bx=0, by=0, bz=0, hx=0, hz=0, lift=0)
+    p.update(POSES.get(pose, {}))
+    p.update(over)
+    ch['armL'].rotation_euler = (p['aL'], p['aLy'], 0)
+    ch['armR'].rotation_euler = (p['aR'], p['aRy'], 0)
+    ch['legL'].rotation_euler = (p['lL'], 0, 0)
+    ch['legR'].rotation_euler = (p['lR'], 0, 0)
+    ch['body'].rotation_euler = (p['bx'], p['by'], p['bz'])
+    ch['body'].location = (0, 0, p['lift'])
+    ch['head'].rotation_euler = (p['hx'], 0, p['hz'])
+
+
+def show_face(ch, face):
+    i = FACES.index(face)
+    ch['facemat'].node_tree.nodes['FaceMap'].inputs['Location'].default_value = ((i % 4) * .25, (3 - i // 4) * .25, 0)
