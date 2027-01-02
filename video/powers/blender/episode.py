@@ -699,9 +699,11 @@ def render_one(i, t, path, prev):
     print('FRAME', i, round(time.time() - t0, 1), flush=True)
     return (sg, path)
 
+ONLY_IDX = set(int(x) for x in open(os.environ['IDX_FILE']).read().split()) if os.environ.get('IDX_FILE') else None
 todo = []
 for i, t in enumerate(times):
     if not ONLY and i % NS != K: continue
+    if ONLY_IDX is not None and i not in ONLY_IDX: continue
     path = os.path.join(OUT, f't{t:07.3f}.png' if ONLY else f'f{i:05d}.png')
     if not ONLY and os.path.exists(path) and os.path.getsize(path) > 10000: continue
     todo.append((i, t, path))

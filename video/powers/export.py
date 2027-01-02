@@ -13,6 +13,15 @@ FONT = os.path.join(HERE, 'assets', 'Montserrat.ttf')
 D = json.load(open(os.path.join(HERE, 'audio', 'words.json')))
 DUR = D['duration'] + 0.6
 if os.environ.get('LIMIT'): DUR = float(os.environ['LIMIT'])
+SEGS = json.load(open(os.path.join(HERE, os.environ['CUT']))) if os.environ.get('CUT') else None
+if SEGS: DUR = sum(b - a for _, a, b in SEGS)
+def src_time(T):
+    if not SEGS: return T
+    off = 0.0
+    for _, a, b in SEGS:
+        if T < off + (b - a): return a + (T - off)
+        off += b - a
+    return SEGS[-1][2] - 1e-3
 STOP = set('a an the in of to and or but is are was were it its it\'s i me my we us our you your he his she her they them their '
            'on at for with by from as has have had be been this that there then so if one up out off no not yet who what'.split())
 
@@ -127,18 +136,24 @@ if __name__ == '__main__':
     TOTAL_SRC = int(D['duration'] * SRC_FPS) + 1
     CUTS = find_cuts(frames_dir, TOTAL_SRC); print('shots:', len(CUTS) - 1)
     A = os.path.join(HERE, 'audio')
+    def cutf(inp, lab):
+        if not SEGS: return f'[{inp}:a]anull[{lab}];'
+        parts = ''.join(f'[{inp}:a]atrim={a0:.3f}:{b0:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st={b0-a0-0.04:.3f}:d=0.04[{lab}{k}];'
+                        for k, (_, a0, b0) in enumerate(SEGS))
+        return parts + ''.join(f'[{lab}{k}]' for k in range(len(SEGS))) + f'concat=n={len(SEGS)}:v=0:a=1[{lab}];'
+    CUTF = cutf(1, 'n') + cutf(2, 'b') + cutf(3, 'x')
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
            '-i', f'{A}/narration.wav', '-i', f'{A}/bed.wav', '-i', f'{A}/sfx.wav',
-           '-filter_complex',
-           '[1:a]aresample=44100,asplit=2[v1][v2];[2:a]volume=0.30[bed];'
+           '-filter_complex', CUTF +
+           '[n]aresample=44100,asplit=2[v1][v2];[b]volume=0.30[bed];'
            '[bed][v1]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350[duck];'
-           '[3:a]volume=0.55[fx];[v2][duck][fx]amix=inputs=3:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]',
+           '[x]volume=0.55[fx];[v2][duck][fx]amix=inputs=3:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]',
            '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p',
            '-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-t', f'{DUR:.2f}', '-shortest', '-movflags', '+faststart', out]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = int(DUR * FPS)
     for i in range(n):
-        t = i / FPS
+        t = src_time(i / FPS)
         fr = draw_caption(load_frame(frames_dir, t), t)
         p.stdin.write(fr.convert('RGB').tobytes())
         if i % 240 == 0: print('export', i, '/', n, flush=True)
