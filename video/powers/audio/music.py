@@ -35,31 +35,44 @@ def add(buf, start, sig, gain=1.0):
     if i >= len(buf): return
     j = min(len(buf), i + len(sig)); buf[i:j] += gain * sig[:j - i]
 
-# ---- section 1: day (0 -> l21), bouncy pizzicato, 104 bpm
+# ---- "strange" theme (style of the user's example): near-pure sine lead that slides and wobbles between
+# notes, slightly detuned, irregular short notes, soft pizzicato bass, a high bell now and then.
 night_start, calm_start = L['l21'], L['l27']
-beat = 60 / 104
-prog = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]]           # C Am F G
-mel = [72, 74, 76, 79, 76, 74, 72, 74, 69, 72, 74, 72, 67, 69, 71, 74]
-t = 0.0; b = 0
-while t < night_start - .2:
-    ch = prog[(b // 4) % 4]
-    add(bed, t, pluck(midi(ch[0] - 12), .6, .22, 2.0))                       # bass
-    if b % 2 == 1: add(bed, t, pluck(midi(ch[1]), .35, .09)); add(bed, t, pluck(midi(ch[2]), .35, .08))
-    if b % 4 in (0, 2, 3): add(bed, t + beat * .5, pluck(midi(mel[b % 16]), .4, .07, 4.0))
-    tick = rng.normal(0, 1, int(.03 * SR)) * np.exp(-np.arange(int(.03 * SR)) / SR * 160) * .025
-    add(bed, t, tick)
-    # darker feel for the night lines inside section 1 (l08-l12, l15): thin out
-    t += beat; b += 1
-# ---- section 2: night / tension (l21 -> l27): slow minor music box + low pad
-beat2 = 60 / 70
-prog2 = [[57, 60, 64], [53, 57, 60], [50, 53, 57], [52, 56, 59]]           # Am F Dm E
-t = night_start; b = 0
-while t < calm_start - .1:
-    ch = prog2[(b // 4) % 4]
-    if b % 4 == 0: add(bed, t, pad([midi(n - 12) for n in ch], beat2 * 4 + .4, .06))
-    add(bed, t, musicbox(midi(ch[b % 3] + 12), 1.4, .06))
-    if b % 8 == 7: add(bed, t + beat2 * .5, musicbox(midi(ch[2] + 24), 1.2, .035))
-    t += beat2; b += 1
+def glide_tone(f0, f1, dur, amp, vib=5.5, depth=.012, detune=1.006):
+    n = int(dur * SR); x = np.arange(n) / SR
+    k = np.clip(x / min(.09, dur * .5), 0, 1); f = f0 + (f1 - f0) * (k * k * (3 - 2 * k))   # slide into the note
+    f = f * (1 + depth * np.sin(2 * np.pi * vib * x) * np.clip(x / .15, 0, 1))             # late vibrato
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    sig = np.sin(ph) + .35 * np.sin(ph * detune) + .06 * np.sin(2 * ph)
+    env = np.clip(x / .012, 0, 1) * np.clip((dur - x) / .06, 0, 1)
+    return amp * sig * env
+def bell(freq, amp=.05):
+    x = np.arange(int(1.6 * SR)) / SR
+    return amp * (np.sin(2 * np.pi * freq * x) + .4 * np.sin(2 * np.pi * freq * 2.76 * x)) * np.exp(-x * 3.2)
+# phrases: (semitone offset from root, length in 16ths); odd steps + chromatic slips = "strange"
+PHR = [[(0,2),(3,1),(2,1),(7,3),(6,1),(0,2),(-1,2),(0,4)],
+       [(0,1),(0,1),(8,2),(7,2),(3,1),(4,1),(3,2),(-2,6)],
+       [(12,2),(11,1),(7,1),(8,2),(3,2),(2,1),(3,1),(-5,2),(0,4)],
+       [(5,2),(6,2),(5,1),(1,1),(0,2),(3,3),(2,1),(0,4)]]
+BASS = [0, 0, -4, -2]
+def strange(t0, t1, root, bpm, amp, bells=True, sparse=1):
+    s16 = 60 / bpm / 4; t = t0; p = 0; prev = midi(root)
+    while t < t1 - .3:
+        ph = PHR[p % 4]
+        bar = t
+        for beat in range(4):                                                  # bass on beats
+            bt = bar + beat * 4 * s16
+            if bt < t1 - .2: add(bed, bt, pluck(midi(root - 24 + BASS[p % 4] + (7 if beat == 2 else 0)), .5, amp * 1.2, 1.6))
+        for k, (semi, ln) in enumerate(ph):
+            if rng.random() < .12 * sparse: t += ln * s16; continue            # random gaps: irregular rhythm
+            f = midi(root + semi) * (1 + rng.normal(0, .004))                 # slightly out of tune
+            if t < t1 - .2: add(bed, t, glide_tone(prev, f, ln * s16 * .92, amp))
+            prev = f; t += ln * s16
+        t = max(t, bar + 16 * s16)
+        if bells and p % 2 == 1: add(bed, bar + 14 * s16, bell(midi(root + 24 + (3 if p % 4 == 1 else 6)), amp * .7))
+        p += 1
+strange(0.0, night_start - .1, 69, 62, .085)                                  # day: A, ~60 bpm like the example
+strange(night_start, calm_start - .1, 64, 52, .07, bells=True, sparse=2)      # night: lower, slower, emptier
 # ---- section 3: lullaby (l27 -> end)
 beat3 = 60 / 84
 prog3 = [[60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]]           # C G Am F

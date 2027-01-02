@@ -141,11 +141,11 @@ if __name__ == '__main__':
         parts = ''.join(f'[{inp}:a]atrim={a0:.3f}:{b0:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st={b0-a0-0.04:.3f}:d=0.04[{lab}{k}];'
                         for k, (_, a0, b0) in enumerate(SEGS))
         return parts + ''.join(f'[{lab}{k}]' for k in range(len(SEGS))) + f'concat=n={len(SEGS)}:v=0:a=1[{lab}];'
-    CUTF = cutf(1, 'n') + cutf(2, 'b') + cutf(3, 'x')
+    CUTF = cutf(1, 'n') + (cutf(2, 'b') if not os.environ.get('BED') else '[2:a]anull[b];') + cutf(3, 'x')
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-           '-i', f'{A}/narration.wav', '-i', f'{A}/bed.wav', '-i', f'{A}/sfx.wav',
+           '-i', f'{A}/narration.wav', '-i', f"{A}/{os.environ.get('BED', 'bed.wav')}", '-i', f'{A}/sfx.wav',
            '-filter_complex', CUTF +
-           '[n]aresample=44100,asplit=2[v1][v2];[b]volume=0.30[bed];'
+           '[n]aresample=44100,asplit=2[v1][v2];[b]volume=0.42[bed];'
            '[bed][v1]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350[duck];'
            '[x]volume=0.55[fx];[v2][duck][fx]amix=inputs=3:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]',
            '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p',
